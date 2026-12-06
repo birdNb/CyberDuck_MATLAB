@@ -1,0 +1,292 @@
+<?xml version="1.0"?>
+<!-- CyberDuck V2 URDF for MATLAB Simscape Multibody (smimport).
+     Kinematics/inertias mirrored from HT_CyberDuck_lab CyberDuck_V2.xml.
+     Roller mimic (q_roller = 1.210526 * q_ankle) is enforced in MATLAB, not URDF. -->
+<robot name="CyberDuck_V2">
+
+  <link name="base_link">
+    <inertial>
+      <origin xyz="-0.0252701 -0.00305423 -0.0271124" rpy="0 0 0"/>
+      <mass value="0.804"/>
+      <inertia ixx="0.00124917" ixy="0" ixz="0" iyy="0.00105526" iyz="0" izz="0.00084333"/>
+    </inertial>
+    <visual>
+      <geometry><mesh filename="meshes/base_link.STL"/></geometry>
+      <material name="gray"><color rgba="0.75 0.75 0.75 1"/></material>
+    </visual>
+    <collision>
+      <origin xyz="-0.026 0 -0.02" rpy="0 0 0"/>
+      <geometry><box size="0.11 0.096 0.05"/></geometry>
+    </collision>
+  </link>
+
+  <!-- ===== Right leg ===== -->
+  <link name="r_hip_yaw_link">
+    <inertial>
+      <origin xyz="0.00234956 0.00018006 -0.0271757" rpy="0 0 0"/>
+      <mass value="0.1719"/>
+      <inertia ixx="5.27474e-05" ixy="0" ixz="0" iyy="4.9652e-05" iyz="0" izz="4.82206e-05"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/r_hip_yaw_link.STL"/></geometry></visual>
+  </link>
+  <joint name="r_hip_yaw_joint" type="revolute">
+    <parent link="base_link"/><child link="r_hip_yaw_link"/>
+    <origin xyz="0 -0.0275 -0.0411" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/><limit lower="-0.436" upper="0.436" effort="3.7" velocity="10"/>
+  </joint>
+
+  <link name="r_hip_roll_link">
+    <inertial>
+      <origin xyz="0.0102361 -0.0202023 0" rpy="0 0 0"/>
+      <mass value="0.0137"/>
+      <inertia ixx="5.82e-06" ixy="0" ixz="0" iyy="5.66738e-06" iyz="0" izz="1.92262e-06"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/r_hip_roll_link.STL"/></geometry></visual>
+  </link>
+  <joint name="r_hip_roll_joint" type="revolute">
+    <parent link="r_hip_yaw_link"/><child link="r_hip_roll_link"/>
+    <origin xyz="0.00098178 0 -0.0289" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/><limit lower="-0.384" upper="0.384" effort="3.7" velocity="10"/>
+  </joint>
+
+  <link name="r_hip_pitch_link">
+    <inertial>
+      <origin xyz="-0.00010886 0.00044975 -0.0250152" rpy="0 0 0"/>
+      <mass value="0.3047"/>
+      <inertia ixx="0.00027499" ixy="0" ixz="0" iyy="0.000273431" iyz="0" izz="8.64489e-05"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/r_hip_pitch_link.STL"/></geometry></visual>
+  </link>
+  <joint name="r_hip_pitch_joint" type="revolute">
+    <parent link="r_hip_roll_link"/><child link="r_hip_pitch_link"/>
+    <origin xyz="0 -0.055182 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit lower="-1.571" upper="1.571" effort="3.7" velocity="10"/>
+  </joint>
+
+  <link name="r_calf_link">
+    <inertial>
+      <origin xyz="0.00261557 0.00295288 -0.0573674" rpy="0 0 0"/>
+      <mass value="0.21496"/>
+      <inertia ixx="0.000205922" ixy="0" ixz="0" iyy="0.00018099" iyz="0" izz="0.000118958"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/r_calf_link.STL"/></geometry></visual>
+  </link>
+  <joint name="r_calf_joint" type="revolute">
+    <parent link="r_hip_pitch_link"/><child link="r_calf_link"/>
+    <origin xyz="0 0 -0.05" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit lower="-1.571" upper="1.571" effort="3.7" velocity="10"/>
+  </joint>
+
+  <link name="r_ankle_link">
+    <inertial>
+      <origin xyz="0 -0.00439725 0" rpy="0 0 0"/>
+      <mass value="0.00539904"/>
+      <inertia ixx="5.6e-07" ixy="0" ixz="0" iyy="3.2e-07" iyz="0" izz="3.2e-07"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/r_ankle_link.STL"/></geometry></visual>
+  </link>
+  <joint name="r_ankle_joint" type="continuous">
+    <parent link="r_calf_link"/><child link="r_ankle_link"/>
+    <origin xyz="-4.653e-05 -0.015302 -0.050078" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit effort="3.7" velocity="20"/>
+  </joint>
+
+  <link name="r_roller_back_link">
+    <inertial>
+      <origin xyz="0 -0.00064173 -2e-07" rpy="0 0 0"/>
+      <mass value="0.0828499"/>
+      <inertia ixx="3.037e-05" ixy="0" ixz="0" iyy="1.923e-05" iyz="0" izz="1.923e-05"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/r_roller_back_link.STL"/></geometry></visual>
+  </link>
+  <joint name="r_roller_back_joint" type="continuous">
+    <parent link="r_calf_link"/><child link="r_roller_back_link"/>
+    <origin xyz="-0.028047 -0.00020249 -0.098078" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit effort="3.7" velocity="20"/>
+  </joint>
+
+  <link name="r_roller_front_link">
+    <inertial>
+      <origin xyz="0 -0.00064173 -2e-07" rpy="0 0 0"/>
+      <mass value="0.0828499"/>
+      <inertia ixx="3.037e-05" ixy="0" ixz="0" iyy="1.923e-05" iyz="0" izz="1.923e-05"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/r_roller_front_link.STL"/></geometry></visual>
+  </link>
+  <joint name="r_roller_front_joint" type="continuous">
+    <parent link="r_calf_link"/><child link="r_roller_front_link"/>
+    <origin xyz="0.051953 -0.00020249 -0.098078" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit effort="3.7" velocity="20"/>
+  </joint>
+
+  <!-- ===== Left leg ===== -->
+  <link name="l_hip_yaw_link">
+    <inertial>
+      <origin xyz="0.00234956 -0.00018006 -0.0271358" rpy="0 0 0"/>
+      <mass value="0.1719"/>
+      <inertia ixx="5.26365e-05" ixy="0" ixz="0" iyy="4.94634e-05" iyz="0" izz="4.84601e-05"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/l_hip_yaw_link.STL"/></geometry></visual>
+  </link>
+  <joint name="l_hip_yaw_joint" type="revolute">
+    <parent link="base_link"/><child link="l_hip_yaw_link"/>
+    <origin xyz="0 0.0275 -0.0411" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/><limit lower="-0.436" upper="0.436" effort="3.7" velocity="10"/>
+  </joint>
+
+  <link name="l_hip_roll_link">
+    <inertial>
+      <origin xyz="0.0102361 0.0202023 0" rpy="0 0 0"/>
+      <mass value="0.0137"/>
+      <inertia ixx="5.82e-06" ixy="0" ixz="0" iyy="5.66738e-06" iyz="0" izz="1.92262e-06"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/l_hip_roll_link.STL"/></geometry></visual>
+  </link>
+  <joint name="l_hip_roll_joint" type="revolute">
+    <parent link="l_hip_yaw_link"/><child link="l_hip_roll_link"/>
+    <origin xyz="0.00098178 0 -0.0289" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/><limit lower="-0.384" upper="0.384" effort="3.7" velocity="10"/>
+  </joint>
+
+  <link name="l_hip_pitch_link">
+    <inertial>
+      <origin xyz="-0.00010886 -0.00044973 -0.0249701" rpy="0 0 0"/>
+      <mass value="0.3047"/>
+      <inertia ixx="0.00027499" ixy="0" ixz="0" iyy="0.000273431" iyz="0" izz="8.64491e-05"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/l_hip_pitch_link.STL"/></geometry></visual>
+  </link>
+  <joint name="l_hip_pitch_joint" type="revolute">
+    <parent link="l_hip_roll_link"/><child link="l_hip_pitch_link"/>
+    <origin xyz="0 0.055182 0" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit lower="-1.571" upper="1.571" effort="3.7" velocity="10"/>
+  </joint>
+
+  <link name="l_calf_link">
+    <inertial>
+      <origin xyz="0.00261558 -0.00295287 -0.0573355" rpy="0 0 0"/>
+      <mass value="0.21496"/>
+      <inertia ixx="0.000205996" ixy="0" ixz="0" iyy="0.000181344" iyz="0" izz="0.000118729"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/l_calf_link.STL"/></geometry></visual>
+  </link>
+  <joint name="l_calf_joint" type="revolute">
+    <parent link="l_hip_pitch_link"/><child link="l_calf_link"/>
+    <origin xyz="0 0 -0.05" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit lower="-1.571" upper="1.571" effort="3.7" velocity="10"/>
+  </joint>
+
+  <link name="l_ankle_link">
+    <inertial>
+      <origin xyz="0 0.00439725 0" rpy="0 0 0"/>
+      <mass value="0.00539904"/>
+      <inertia ixx="5.6e-07" ixy="0" ixz="0" iyy="3.2e-07" iyz="0" izz="3.2e-07"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/l_ankle_link.STL"/></geometry></visual>
+  </link>
+  <joint name="l_ankle_joint" type="continuous">
+    <parent link="l_calf_link"/><child link="l_ankle_link"/>
+    <origin xyz="-4.653e-05 0.015303 -0.050078" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit effort="3.7" velocity="20"/>
+  </joint>
+
+  <link name="l_roller_back_link">
+    <inertial>
+      <origin xyz="0 0.00064173 -2e-07" rpy="0 0 0"/>
+      <mass value="0.0828499"/>
+      <inertia ixx="3.037e-05" ixy="0" ixz="0" iyy="1.923e-05" iyz="0" izz="1.923e-05"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/l_roller_back_link.STL"/></geometry></visual>
+  </link>
+  <joint name="l_roller_back_joint" type="continuous">
+    <parent link="l_calf_link"/><child link="l_roller_back_link"/>
+    <origin xyz="-0.028047 0.00020251 -0.098078" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit effort="3.7" velocity="20"/>
+  </joint>
+
+  <link name="l_roller_front_link">
+    <inertial>
+      <origin xyz="0 0.00064173 -2e-07" rpy="0 0 0"/>
+      <mass value="0.0828499"/>
+      <inertia ixx="3.037e-05" ixy="0" ixz="0" iyy="1.923e-05" iyz="0" izz="1.923e-05"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/l_roller_front_link.STL"/></geometry></visual>
+  </link>
+  <joint name="l_roller_front_joint" type="continuous">
+    <parent link="l_calf_link"/><child link="l_roller_front_link"/>
+    <origin xyz="0.051953 0.00020251 -0.098078" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit effort="3.7" velocity="20"/>
+  </joint>
+
+  <!-- ===== Head / neck ===== -->
+  <link name="neck_pitch_link">
+    <inertial>
+      <origin xyz="-0.00011083 0.00354892 0.0275227" rpy="0 0 0"/>
+      <mass value="0.299282"/>
+      <inertia ixx="0.00030513" ixy="0" ixz="0" iyy="0.00030513" iyz="0" izz="8.077e-05"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/neck_pitch_link.STL"/></geometry></visual>
+  </link>
+  <joint name="neck_pitch_joint" type="revolute">
+    <parent link="base_link"/><child link="neck_pitch_link"/>
+    <origin xyz="0.016 0 0.0265" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit lower="-1.571" upper="1.877" effort="3.7" velocity="10"/>
+  </joint>
+
+  <link name="head_pitch_link">
+    <inertial>
+      <origin xyz="7.046e-05 -0.00241321 0.0189201" rpy="0 0 0"/>
+      <mass value="0.0257"/>
+      <inertia ixx="9.685e-06" ixy="0" ixz="0" iyy="9.685e-06" iyz="0" izz="8.85e-06"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/head_pitch_link.STL"/></geometry></visual>
+  </link>
+  <joint name="head_pitch_joint" type="revolute">
+    <parent link="neck_pitch_link"/><child link="head_pitch_link"/>
+    <origin xyz="0 0 0.055091" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit lower="-1.571" upper="1.571" effort="3.7" velocity="10"/>
+  </joint>
+
+  <link name="head_yaw_link">
+    <inertial>
+      <origin xyz="-0.0128866 -3e-07 0.0219235" rpy="0 0 0"/>
+      <mass value="0.0789837"/>
+      <inertia ixx="2.65e-05" ixy="0" ixz="0" iyy="2.1785e-05" iyz="0" izz="1.4965e-05"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/head_yaw_link.STL"/></geometry></visual>
+  </link>
+  <joint name="head_yaw_joint" type="revolute">
+    <parent link="head_pitch_link"/><child link="head_yaw_link"/>
+    <origin xyz="0.00017767 -0.00151 0.032992" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/><limit lower="-2.967" upper="2.967" effort="2.94" velocity="10"/>
+  </joint>
+
+  <link name="head_roll_link">
+    <inertial>
+      <origin xyz="0.0446163 0.00796159 0.0080212" rpy="0 0 0"/>
+      <mass value="0.448697"/>
+      <inertia ixx="0.00162781" ixy="0" ixz="0" iyy="0.00128303" iyz="0" izz="0.000691739"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/head_roll_link.STL"/></geometry></visual>
+  </link>
+  <joint name="head_roll_joint" type="revolute">
+    <parent link="head_yaw_link"/><child link="head_roll_link"/>
+    <origin xyz="-0.038049 9.2437e-05 0.025397" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/><limit lower="-0.208" upper="0.208" effort="2.94" velocity="10"/>
+  </joint>
+
+  <link name="mouth_link">
+    <inertial>
+      <origin xyz="0.0659028 -0.00207 -0.00695271" rpy="0 0 0"/>
+      <mass value="0.0139159"/>
+      <inertia ixx="5.95034e-05" ixy="0" ixz="0" iyy="3.14122e-05" iyz="0" izz="2.945e-05"/>
+    </inertial>
+    <visual><geometry><mesh filename="meshes/mouth_link.STL"/></geometry></visual>
+  </link>
+  <joint name="mouth_joint" type="revolute">
+    <parent link="head_roll_link"/><child link="mouth_link"/>
+    <origin xyz="0.01911 -9.2437e-05 0.00042317" rpy="0 0 0"/>
+    <axis xyz="0 1 0"/><limit lower="0" upper="0.23" effort="2.94" velocity="5"/>
+  </joint>
+
+</robot>
