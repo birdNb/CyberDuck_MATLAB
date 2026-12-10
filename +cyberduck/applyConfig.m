@@ -1,6 +1,16 @@
-function cfg = applyConfig(robot, qActuated)
-%APPLYCONFIG 把 15 路主动关节位置写到刚体树配置（含滚轮 mimic）。
+function cfg = applyConfig(robot, qActuated, jointOrder)
+%APPLYCONFIG 把关节位置写到刚体树配置。
+%
+%   applyConfig(robot, q)             CyberDuck 契约：catalog 顺序 + 滚轮 mimic
+%   applyConfig(robot, q, jointOrder) 通用模式：按关节名直接映射，不做 mimic
+%                                     （导入外部 URDF 的机器人走这条分支）
+%
 % 持久化目录与索引，减少滑条拖动时的开销。
+
+if nargin >= 3 && ~isempty(jointOrder)
+    cfg = applyConfigGeneric(robot, qActuated, jointOrder);
+    return;
+end
 
 persistent catCache orderAll actuated idxInAll mul cfgTemplate cfgJointIdx robotKey
 key = sprintf('%s_%d', robot.DataFormat, robot.NumBodies);
@@ -47,6 +57,35 @@ cfg = cfgTemplate;
 for i = 1:numel(cfg)
     if cfgJointIdx(i) > 0
         cfg(i).JointPosition = qAll(cfgJointIdx(i));
+    end
+end
+end
+
+function cfg = applyConfigGeneric(robot, q, jointOrder)
+%APPLYCONFIGGENERIC 通用模式：按关节名把 q 写进 homeConfiguration 模板。
+% 不依赖 joint_catalog.json，也不展开 mimic（导入的机器人没有 mimic 表）。
+% 不做跨机器人缓存：两份模型的关节点数可能恰好相同，缓存会张冠李戴。
+
+order = cellstr(string(jointOrder(:)'));
+qRow = q(:).';
+cfg = homeConfiguration(robot);
+if ~isstruct(cfg)
+    error('cyberduck:applyConfig', ...
+        'robot.DataFormat 必须是 ''struct''（先执行 robot.DataFormat = ''struct''）');
+end
+if isempty(order)
+    return;
+end
+
+idx = containers.Map(order, num2cell(1:numel(order)));
+for i = 1:numel(cfg)
+    nm = cfg(i).JointName;
+    if isempty(nm) || ~isKey(idx, nm)
+        continue;
+    end
+    k = idx(nm);
+    if k >= 1 && k <= numel(qRow)
+        cfg(i).JointPosition = qRow(k);
     end
 end
 end

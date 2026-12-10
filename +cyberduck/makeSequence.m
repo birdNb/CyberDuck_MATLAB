@@ -10,16 +10,29 @@ function seq = makeSequence(keyframes, varargin)
 %   Method ('pchip')   插值方法
 %   Name ('untitled')
 %   Mode ('pose')      'pose' | 'skate'（skate 时另需 ankle_vel 关键帧）
+%   JointOrder ({})    非空则走"通用契约"：按给定关节名（导入的 URDF），
+%                      不再要求与 CyberDuck 的 actuated_joint_order 一致
+%   Limits (struct())  通用契约下的关节限位 name->[lo hi]（rad）
+%   RobotName ('')     通用契约下写进 seq.robot 的机器人名
 
 p = inputParser;
 addParameter(p, 'SampleRateHz', 50, @(x) isnumeric(x) && x > 0);
 addParameter(p, 'Method', 'pchip', @ischar);
 addParameter(p, 'Name', 'untitled', @ischar);
 addParameter(p, 'Mode', 'pose', @ischar);
+addParameter(p, 'JointOrder', {}, @(x) iscell(x) || ischar(x) || isstring(x));
+addParameter(p, 'Limits', struct(), @isstruct);
+addParameter(p, 'RobotName', '', @ischar);
 parse(p, varargin{:});
 
 cat = cyberduck.loadCatalog();
-order = cat.actuated_joint_order;
+if ~isempty(p.Results.JointOrder)
+    order = cellstr(string(p.Results.JointOrder(:)'));
+    contractKind = 'generic';
+else
+    order = cat.actuated_joint_order;
+    contractKind = 'cyberduck';
+end
 nJ = numel(order);
 
 nK = numel(keyframes);
@@ -53,10 +66,17 @@ for j = 1:nJ
 end
 
 seq = struct();
-seq.robot = 'CyberDuck_V2';
+if ~isempty(p.Results.RobotName)
+    seq.robot = p.Results.RobotName;
+elseif strcmp(contractKind, 'cyberduck')
+    seq.robot = 'CyberDuck_V2';
+else
+    seq.robot = 'imported_robot';
+end
 seq.name = p.Results.Name;
 seq.mode = p.Results.Mode;
 seq.unit = 'rad';
+seq.contract_kind = contractKind;
 seq.sample_rate_hz = fs;
 seq.joint_order = order;
 seq.t = t;
@@ -64,6 +84,9 @@ seq.q = q;
 seq.keyframes_t = tK;
 seq.keyframes_q = qK;
 seq.contract = 'edit/confirm/execute share identical joint positions';
+if ~isempty(p.Results.JointOrder)
+    seq.limits_rad = p.Results.Limits;   % 通用契约自带限位，供后续校验
+end
 seq.created_utc = char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss''Z'''));
 
 report = cyberduck.validateSequence(seq);

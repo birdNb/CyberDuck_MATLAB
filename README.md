@@ -229,7 +229,7 @@ cyberduck.saveSequence(seq);   % → sequences/my_nod.json
 
 未生成序列时，拖时间轴也会按当前关键帧即时插值。
 
-**跳到关键帧**：播放头跳到选中关键帧时间。
+**跳到关键帧**：点时间轴上的色块即选中该关键帧，播放头同步跳到它的时间。
 
 ### 5.3 播放预览
 
@@ -253,7 +253,7 @@ cyberduck.confirmInTwin('sequences/nod_hello.json', 'Backend', 'rbt', 'PlaybackS
 % Backend: 'rbt' | 'simscape' | 'auto'
 ```
 
-有 `models/CyberDuck_Twin.slx` 且走 `auto` 时优先 Simscape。
+有 `models/CyberDuck_Twin.slx`、且模型**已经接入 `cyberduck_q` 驱动**时，`auto` 才优先 Simscape；未接线的模型只会被打开而不产生动画，此时自动退回刚体树确认（也可用 `Backend` 强制）。
 
 ### 5.5 预览层级怎么选
 
@@ -276,7 +276,7 @@ cyberduck.confirmInTwin('sequences/nod_hello.json', 'Backend', 'rbt', 'PlaybackS
 7. 拖时间轴检查过渡；不行就改关键帧再生成  
 8. **▶ 播放预览**（可降到 `0.5×`）  
 9. **孪生确认**  
-10. DryRun 勾选 → **导出/下发实机**；真机时填 COM 口并取消 DryRun  
+10. 勾选 **仅导出 (DryRun)** → **导出**（只写部署包）；真机时先在右下角填 **端口**（如 `COM3`），再取消勾选后导出  
 
 ---
 
@@ -325,7 +325,7 @@ cyberduck.executeOnRobot('sequences/nod_hello.json', ...
 cyberduck.importSimscapeModel   % 生成 models/CyberDuck_Twin.slx
 ```
 
-编辑器内也可点 **打开Simscape孪生**（会先修 STL 路径）。  
+GUI 里没有该按钮，用命令行 `open_twin` 打开模型；STL 路径错乱时先跑 `cyberduck.fixGeometryPaths`。
 首次导入后，把各 Revolute Joint 位置目标接到工作区 `cyberduck_q`（或 `models/cyberduck_joint_drive.mat`）。接线一次后，`confirmInTwin` 在 `auto` 下可走 Simscape。
 
 ---
@@ -347,11 +347,49 @@ A: 换 `pchip`/`linear`，或把中间关键帧补密一点约束轨迹；生成
 **Q: 预览怎么旋转？会不会缩放？**  
 A: **右键拖拽**旋转；滚轮缩放已锁定，视角大小固定。  
 
-**Q: 点机体为什么还有黄箭头？**  
-A: 这是工具箱自带的 link 检查，已保留；同时会自动选中对应关节滑条。  
+**Q: 点机体上那根黄箭头是什么？为什么会有残留？**  
+A: 它是**当前选中关节的旋转轴指示**（沿该 link 的 Z 轴画），不是工具箱的 link 检查。正常情况画面上**永远只有一根**；旧版本切换关节时旧箭头没被清掉、会越积越多，现已修复（按 Tag 整条坐标轴清场）。若仍看到多根，点「刷新预览」重画即可。  
 
 **Q: 表格是角度还是弧度？**  
 A: 编辑器里是**度(°)**；点「生成序列」时会自动换成 rad 写入 JSON/下发（契约不变）。  
 
 **Q: 怎么改某一段动作快慢？**  
 A: 选中关键帧，改右侧「关键帧时长」；底部时间轴色块会跟着变宽/变窄。
+
+---
+
+## 11. 修复记录
+
+| 问题 | 现在 |
+| --- | --- |
+| 切换关节后**黄箭头残留**、越积越多 | 箭头改为按 `Tag='selArrow'` 整条坐标轴清场，画面上恒为一根；黄箭头语义改为"当前选中关节的旋转轴" |
+| 拖滑条时每帧重建 15 个关节点 | 只补缺失的 marker，已在的沿用（拖动更跟手） |
+| README 有「复制关键帧」但代码没有 | 左下新增 **复制** 按钮：复制选中帧插到其后、时间 +Δt、后续帧顺延 |
+| GUI 只能导出、无法真下发 | 右下新增 **端口** 与 **仅导出 (DryRun)**；取消勾选并填 `COM3` 即走串口下发 |
+| 加载示例后「生成序列」会静默覆盖示例文件 | 首次覆盖内置示例时询问一次（可另存为 `edited_motion`），本次会话内记住选择 |
+| `Backend='auto'` 选中未接线的 Simscape 模型 → 模型打开但不动 | 新增 `cyberduck.simscapeModelWired` 探测：未接线自动退回刚体树并给出提示 |
+| 拖末帧时长会悄悄改掉 Δt 却不回显 | 同步刷新 Δt 输入框 |
+| 只能编辑内置 CyberDuck 的 15 个关节 | 顶部左侧新增 **导入URDF** / **内置**，可整体切换到任意 URDF（见下节） |
+
+---
+
+## 12. 导入其它机器人的 URDF（实验特性）
+
+顶部左侧 **导入URDF** → 选一个 `.urdf` → 编辑器整体切换：
+
+- 关节表列、关节下拉、滑条限位、三维预览、可点击关节点/黄箭头，全部按新机器人重建；
+- 每个关节照旧用**度**调节，后续流程与 CyberDuck 完全一致：摆姿态 → 生成序列 → 孪生确认 → 导出；
+- 序列存为 `sequences/edited_motion.json`（不会占用内置示例名）；
+- 点 **内置** 可随时回到 CyberDuck 的 15 关节表。
+
+**规则与限制**
+
+| 项 | 行为 |
+| --- | --- |
+| 关节类型 | 只识别 `revolute` / `continuous`；`fixed` 忽略、`prismatic` 跳过（角度控件按度工作） |
+| 关节限位 | 取自 URDF `<limit>`；无穷限位退化为 ±180° |
+| mimic | 不展开：滚轮/耦合关节保持 0（CyberDuck 的 mimic 只在"内置"模式下生效） |
+| 序列契约 | `contract_kind = "generic"`，只做结构校验，限位随序列自带（`limits_rad`） |
+| 孪生确认 | 走刚体树动画（`Backend='rbt'` + `Robot` 传入导入的刚体树）；不接 Simscape 模型 |
+| 实机下发 | 帧格式仍是 CyberDuck 协议（`uint32 t_ms` + `float32 q[n]`），换机器人需固件侧配合 |
+| 命令行等价 | `cyberduck.makeSequence(kf,'JointOrder',o,'Limits',lim)` → `confirmInTwin(seq,'Robot',rbt)` → `executeOnRobot(seq)` |

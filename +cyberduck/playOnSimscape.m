@@ -35,6 +35,13 @@ save(matPath, 't', 'q', 'joint_order', 'fingerprint');
 
 open_system(slx);
 fprintf('[cyberduck] 已加载关节驱动数据到 base 工作区与 %s\n', matPath);
+if ~cyberduck.simscapeModelWired('CyberDuck_Twin')
+    warning('cyberduck:playOnSimscape:notWired', ...
+        ['模型里没找到 cyberduck_q 驱动接线，本次只灌数据、不会产生动画。\n' ...
+         '  请按 %s 把各关节 Position Target 接到 cyberduck_q(:,i)，再 Simulation -> Run；\n' ...
+         '  只想看动作对不对，用 cyberduck.confirmInTwin(...,''Backend'',''rbt'')。'], ...
+        fullfile(root, 'models', 'joint_block_map.txt'));
+end
 fprintf('[cyberduck] 请在 Simscape 模型中将各关节 Position Target / 输入接到 cyberduck_q(:,i)。\n');
 fprintf('[cyberduck] 首次接线完成后即可 Simulation -> Run 做孪生确认。\n');
 end

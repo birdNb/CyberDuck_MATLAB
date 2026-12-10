@@ -11,6 +11,14 @@ parse(p, varargin{:});
 cat = cyberduck.loadCatalog();
 report = struct('ok', true, 'errors', {{}}, 'warnings', {{}});
 
+% 契约类型：默认 CyberDuck（必须与 catalog 完全一致）；
+% 'generic' 表示导入的外部机器人，只做结构校验，限位取自序列自带或跳过。
+contractKind = 'cyberduck';
+if isfield(seq, 'contract_kind') && ~isempty(seq.contract_kind)
+    contractKind = char(seq.contract_kind);
+end
+isCyberDuck = strcmpi(contractKind, 'cyberduck');
+
 if ~isfield(seq, 'joint_order') || ~isfield(seq, 't') || ~isfield(seq, 'q')
     report.ok = false;
     report.errors{end+1} = '序列缺少 joint_order / t / q 字段';
@@ -18,11 +26,13 @@ if ~isfield(seq, 'joint_order') || ~isfield(seq, 't') || ~isfield(seq, 'q')
 end
 
 order = cellstr(string(seq.joint_order(:)'));
-expected = cat.actuated_joint_order;
-if ~isequal(order, expected)
-    report.ok = false;
-    report.errors{end+1} = sprintf( ...
-        'joint_order 必须与实机 actuated_joint_order 完全一致（%d 路）', numel(expected));
+if isCyberDuck
+    expected = cat.actuated_joint_order;
+    if ~isequal(order, expected)
+        report.ok = false;
+        report.errors{end+1} = sprintf( ...
+            'joint_order 必须与实机 actuated_joint_order 完全一致（%d 路）', numel(expected));
+    end
 end
 
 t = seq.t(:);
@@ -47,7 +57,13 @@ if any(diff(t) <= 0)
     report.errors{end+1} = '时间戳 t 必须严格递增';
 end
 
-limits = cat.limits_rad;
+if isCyberDuck
+    limits = cat.limits_rad;
+elseif isfield(seq, 'limits_rad') && isstruct(seq.limits_rad)
+    limits = seq.limits_rad;
+else
+    limits = struct();   % 导入的机器人可能没带限位：只校验结构
+end
 for j = 1:numel(order)
     name = order{j};
     if ~isfield(limits, name)
