@@ -7,12 +7,13 @@ function CyberDuckMotionEditor()
 % 右下：时间轴与播放设置（Δt / Hz / 插值 / 播放头）
 
 cat = cyberduck.loadCatalog();
-order = cat.actuated_joint_order;
+% 表格 / 下拉 / 序列：本机 ID 1–15（machine_joint_order）
+order = cat.machine_joint_order;
 nJ = numel(order);
 homeRad = cyberduck.qFromMap(cat.home_joint_pos, order);
 homeDeg = rad2deg(homeRad);
 limitsRad = cat.limits_rad;    % 关节限位（rad）；导入 URDF 时整体替换
-shortNames = shortenJointNames(order);
+shortNames = idJointNames(order, cat.machine_joint_labels);
 
 old = [findobj('Type','figure','Name','CyberDuck 动作关键帧编辑器'); ...
        findobj('Type','figure','Name','CyberDuck 交互预览'); ...
@@ -50,6 +51,9 @@ S.jointDragging=false; S.jointDragX=[]; S.jointDragAng=0;
 S.defaultDt=0.50;
 S.tlDrag=''; S.tlDragIdx=0; S.tlDragOrigin=0; S.tlDragData=[];
 S.playT=0;
+S.tableJointArmed=false;   % true=滚轮改关节角且禁止表格横滑；false=空白处可滚序列视图
+S.jTable=[]; S.jScroll=[];
+S.viewLockReady=false;     % 首次排好后锁定视野大小，只允许改方位角
 
 fig = figure('Name','CyberDuck 动作关键帧编辑器', ...
     'NumberTitle','off','MenuBar','none','ToolBar','none', ...
@@ -71,22 +75,25 @@ uicontrol(pTop,'Style','text','String','CyberDuck  Motion', ...
 hImport = mkBtn(pTop,'导入URDF',[0.145 0.18 0.09 0.64],C.accent,@onImportUrdf);
 hImport.TooltipString = '选择一个 .urdf 文件：关节表 / 滑条 / 预览按该机器人整体重建';
 hBuiltin = mkBtn(pTop,'内置',[0.24 0.18 0.055 0.64],C.panel2,@onResetBuiltin);
-hBuiltin.TooltipString = '回到内置 CyberDuck 模型与 15 关节表';
+hBuiltin.TooltipString = '回到内置 CyberDuck（本机 ID 1–15 关节表）';
 mkBtn(pTop,'刷新预览',[0.30 0.18 0.075 0.64],C.panel2,@onForceRedraw);
+hImpPose = mkBtn(pTop,'导入姿态',[0.38 0.18 0.07 0.64],C.warn,@onImportPose);
+hImpPose.TooltipString = '按本机 ID 1–15 粘贴/读入角度，映射到预览（缺嘴则保持原值）';
 ddPreset = uicontrol(pTop,'Style','popupmenu', ...
     'String',{'(当前工程)','home_hold','nod_hello','lean_forward'}, ...
-    'Units','normalized','Position',[0.45 0.22 0.12 0.56], ...
+    'Units','normalized','Position',[0.455 0.22 0.11 0.56], ...
     'BackgroundColor',C.panel2,'ForegroundColor',C.text);
-mkBtn(pTop,'加载',[0.575 0.18 0.05 0.64],C.panel2,@onLoadPreset);
-mkBtn(pTop,'生成序列',[0.63 0.18 0.08 0.64],C.accent,@onBuild);
-mkBtn(pTop,'孪生确认',[0.715 0.18 0.08 0.64],C.good,@onConfirm);
-mkBtn(pTop,'导出',[0.80 0.18 0.07 0.64],C.warn,@onExecute);
+mkBtn(pTop,'加载',[0.57 0.18 0.05 0.64],C.panel2,@onLoadPreset);
+mkBtn(pTop,'生成序列',[0.625 0.18 0.08 0.64],C.accent,@onBuild);
+mkBtn(pTop,'孪生确认',[0.71 0.18 0.08 0.64],C.good,@onConfirm);
+hExport = mkBtn(pTop,'导出',[0.795 0.18 0.07 0.64],C.warn,@onExecute);
+hExport.TooltipString = '导出前会提示命名规则，并用资源管理器选择目录与文件名（写出 *_joints.csv / *_deploy.json）';
 
 %% 左上：预览
 % 注意：不要用 uipanel 盖住 axes（panel 会挡在上层导致“看不见”）；
 % 也不要把 show 的 Parent 设到 panel 子 axes（R2022a 常画不出来）。
 uicontrol(fig,'Style','text', ...
-    'String','空白处：左键旋转 · 右键平移 · 滚轮缩放    机体：单击选关节 · 拖黄轴 · 滚轮 ±2°', ...
+    'String','孪生预览：拖动旋转（大小已锁定，滚轮不缩放）    机体/表格数字：单击选关节 · 滚轮 ±2°', ...
     'Units','normalized','Position',[0.01 0.905 0.50 0.028], ...
     'BackgroundColor',C.bg,'ForegroundColor',C.muted, ...
     'FontSize',9,'HorizontalAlignment','left');
@@ -98,58 +105,62 @@ ax = axes('Parent', fig, 'Units', 'normalized', ...
 %% 左下：关节配置
 pJoint = uipanel(fig,'Units','normalized','Position',[0.01 0.035 0.50 0.180], ...
     'BackgroundColor',C.panel,'ForegroundColor',C.text, ...
-    'Title',' 关节配置（°)','FontSize',9,'HighlightColor',C.line,'BorderType','line');
+    'Title',' 关节配置（°) · 本机ID 1–15','FontSize',9,'HighlightColor',C.line,'BorderType','line');
 
 uicontrol(pJoint,'Style','text','String','关节', ...
-    'Units','normalized','Position',[0.015 0.58 0.08 0.28], ...
+    'Units','normalized','Position',[0.012 0.62 0.05 0.26], ...
     'BackgroundColor',C.panel,'ForegroundColor',C.muted,'FontSize',9,'HorizontalAlignment','left');
 ddJoint = uicontrol(pJoint,'Style','popupmenu','String',shortNames, ...
-    'Units','normalized','Position',[0.09 0.55 0.22 0.34], ...
+    'Units','normalized','Position',[0.062 0.58 0.20 0.32], ...
     'BackgroundColor',C.panel2,'ForegroundColor',C.text,'Callback',@onJointPick,'Value',1);
 sldJoint = uicontrol(pJoint,'Style','slider', ...
-    'Units','normalized','Position',[0.32 0.62 0.26 0.20], ...
+    'Units','normalized','Position',[0.275 0.66 0.20 0.16], ...
     'Min',jointLimDeg(1,1),'Max',jointLimDeg(1,2),'Value',homeDeg(1), ...
     'BackgroundColor',C.panel2,'Callback',@onJointSlid);
 try, addlistener(sldJoint,'ContinuousValueChange',@onJointSliding); catch, end
 edtJoint = uicontrol(pJoint,'Style','edit','String',sprintf('%.1f',homeDeg(1)), ...
-    'Units','normalized','Position',[0.59 0.55 0.09 0.34], ...
+    'Units','normalized','Position',[0.485 0.58 0.07 0.32], ...
     'BackgroundColor',C.panel2,'ForegroundColor',C.text,'Callback',@onJointTyped);
 uicontrol(pJoint,'Style','text','String','°', ...
-    'Units','normalized','Position',[0.685 0.58 0.03 0.28], ...
+    'Units','normalized','Position',[0.558 0.62 0.02 0.26], ...
     'BackgroundColor',C.panel,'ForegroundColor',C.muted);
-chkSym = uicontrol(pJoint,'Style','checkbox','String','左右腿对称', ...
-    'Value',0,'Units','normalized','Position',[0.72 0.52 0.27 0.40], ...
-    'BackgroundColor',C.panel,'ForegroundColor',C.text,'FontSize',9, ...
-    'Callback',@onSymmetryToggle);
-chkSym.TooltipString = ['勾选后，改一条腿时对侧同步：', ...
+% 开关做成按钮框，点击区域与边框一致（避免复选框热区铺满空白）
+chkSym = uicontrol(pJoint,'Style','togglebutton','String','左右对称', ...
+    'Value',0,'Units','normalized','Position',[0.59 0.56 0.13 0.36], ...
+    'BackgroundColor',C.panel2,'ForegroundColor',C.text,'FontSize',9, ...
+    'FontWeight','bold','Callback',@onSymmetryToggle);
+chkSym.TooltipString = ['按下后，改一条腿时对侧同步：', ...
     '髋 yaw / 髋 roll 取相反角度，髋 pitch、膝、踝取相同角度'];
+hHome = mkBtn(pJoint,'回零',[0.735 0.56 0.24 0.36],C.accent,@onHomePose);
+hHome.TooltipString = '当前关键帧所有关节回到 HOME 姿态';
 
 uicontrol(pJoint,'Style','text','String','时长', ...
-    'Units','normalized','Position',[0.015 0.12 0.08 0.28], ...
+    'Units','normalized','Position',[0.012 0.14 0.05 0.26], ...
     'BackgroundColor',C.panel,'ForegroundColor',C.muted,'FontSize',9,'HorizontalAlignment','left');
 edtDur = uicontrol(pJoint,'Style','edit','String','0.50', ...
-    'Units','normalized','Position',[0.09 0.10 0.10 0.34], ...
+    'Units','normalized','Position',[0.062 0.10 0.08 0.32], ...
     'BackgroundColor',C.panel2,'ForegroundColor',C.text,'Callback',@onDurationEdit);
 uicontrol(pJoint,'Style','text','String','秒', ...
-    'Units','normalized','Position',[0.20 0.12 0.05 0.28], ...
+    'Units','normalized','Position',[0.148 0.14 0.03 0.26], ...
     'BackgroundColor',C.panel,'ForegroundColor',C.muted,'FontSize',9,'HorizontalAlignment','left');
 lblKfInfo = uicontrol(pJoint,'Style','text','String','KF#1  t=0.00s', ...
-    'Units','normalized','Position',[0.26 0.12 0.27 0.28], ...
+    'Units','normalized','Position',[0.185 0.12 0.30 0.28], ...
     'BackgroundColor',C.panel,'ForegroundColor',C.accent,'FontSize',9,'HorizontalAlignment','left');
-mkBtn(pJoint,'追加',[0.55 0.08 0.105 0.38],C.panel2,@onAddKf);
-mkBtn(pJoint,'复制',[0.665 0.08 0.105 0.38],C.panel2,@onCopyKf);
-mkBtn(pJoint,'插入',[0.78 0.08 0.105 0.38],C.panel2,@onInsertKf);
-mkBtn(pJoint,'删除',[0.895 0.08 0.10 0.38],C.danger,@onDelKf);
+mkBtn(pJoint,'追加',[0.50 0.08 0.11 0.36],C.panel2,@onAddKf);
+mkBtn(pJoint,'复制',[0.62 0.08 0.11 0.36],C.panel2,@onCopyKf);
+mkBtn(pJoint,'插入',[0.74 0.08 0.11 0.36],C.panel2,@onInsertKf);
+mkBtn(pJoint,'删除',[0.86 0.08 0.12 0.36],C.danger,@onDelKf);
 
 %% 右上：整片序列表
 pTable = uipanel(fig,'Units','normalized','Position',[0.52 0.225 0.47 0.705], ...
     'BackgroundColor',C.panel,'ForegroundColor',C.text, ...
-    'Title',' 关键帧序列表','FontSize',9,'HighlightColor',C.line,'BorderType','line');
+    'Title',' 关键帧序列表（列序 = 本机 ID 1–15）','FontSize',9,'HighlightColor',C.line,'BorderType','line');
 
 tbl = uitable(pTable,'Units','normalized','Position',[0.015 0.03 0.97 0.94], ...
     'ColumnName',[{'t_s'},shortNames],'ColumnEditable',true(1,nJ+1), ...
     'Data',[0,homeDeg],'RowName','numbered', ...
     'BackgroundColor',[C.panel2; C.panel],'ForegroundColor',C.text,'FontSize',9, ...
+    'Tooltip','点关节数字：选中并用滚轮 ±2°（不带动滑动条）；点空白/表头外：滚轮横滑序列视图', ...
     'CellSelectionCallback',@onSelect,'CellEditCallback',@onEdit);
 
 %% 右下：时间轴 / 播放设置
@@ -220,6 +231,10 @@ syncJointEditor();
 redrawTimeline();
 updateDurationField();
 updateTimelineLimits();
+tryAttachTableWheel();   % 表格上滚轮也能调角（Java uitable 常吞掉 figure 滚轮）
+paintSymButton();
+commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
+    'BusyMode','drop','TimerFcn',@(~,~) commitLivePose());
 
 %% ===== helpers =====
     function h = mkBtn(parent,label,pos,bg,cb)
@@ -353,14 +368,10 @@ updateTimelineLimits();
                 nP = numel(findall(ax, 'Type', 'patch'));
             end
 
-            if isempty(S.axLim) || any(~isfinite(S.axLim))
-                axis(ax, 'tight');
-                S.axLim = axis(ax);
-                S.camva = camva(ax);
-            else
-                try, axis(ax, S.axLim); catch, end
+            if ~S.viewLockReady
+                captureViewLock();
             end
-            restoreStoredCamera();
+            enforceViewLock();
 
             ensureMarkers();
             updateMarkers(cfg, true);
@@ -380,24 +391,22 @@ updateTimelineLimits();
     end
 
     function ok = fastPose(qRad)
-        % 只挪已有网格和关节轴。失败时返回 false，调用方再走完整重绘。
+        % 只挪已有网格。show() 会偷偷改相机，马上按锁定视野拽回来。
         ok = false;
         cfg = robotCfg(qRad);
-        cam = grabCamera();
         try
             show(S.robot, cfg, 'Parent', ax, 'Frames','off', ...
                 'Visuals','on', 'PreservePlot', false, 'FastUpdate', true);
         catch
             return;
         end
-        restoreCamera(cam);
+        enforceViewLock();
         try, set(ax, 'ButtonDownFcn', ''); catch, end
         if ~all(isgraphics(S.markers))
             ensureMarkers();
         end
+        % 拖动/滚轮时不重涂全部网格颜色（STL 很多，那是卡顿来源）
         updateMarkers(cfg, false);
-        highlightSelectedLink();
-        % 只在被 show 清掉时装回，避免每帧去关 rotate3d
         if isempty(fig.WindowButtonMotionFcn)
             fig.WindowButtonDownFcn = @onMouseDown;
             fig.WindowButtonUpFcn = @onMouseUp;
@@ -410,10 +419,55 @@ updateTimelineLimits();
 
     function onForceRedraw(~, ~)
         S.previewReady = false;
+        S.viewLockReady = false;
         S.axLim = [];
         S.camva = [];
         refreshPreview(rowQRad(S.selectedRow), sprintf('关键帧 #%d', S.selectedRow), 'full');
         setStatus('已强制重绘机器人预览');
+    end
+
+    function captureViewLock()
+        % 只在首次（或点「刷新预览」）量一次大小，之后滚轮/重绘都不得改它
+        try, axis(ax, 'tight'); catch, end
+        try, daspect(ax, [1 1 1]); catch, end
+        try, axis(ax, 'vis3d'); catch, end
+        lim = axis(ax);
+        if numel(lim) >= 6 && all(isfinite(lim))
+            span = max(lim(2:2:6) - lim(1:2:6));
+            pad = 0.08 * max(span, 0.05);
+            S.axLim = lim + [-pad pad -pad pad -pad pad];
+        else
+            S.axLim = [-0.4 0.4 -0.4 0.4 -0.1 0.6];
+        end
+        try, axis(ax, S.axLim); catch, end
+        try, axis(ax, 'vis3d'); catch, end
+        try, S.camva = camva(ax); catch, S.camva = 12; end
+        if ~isfinite(S.camva) || S.camva < 2 || S.camva > 40
+            S.camva = 12;
+        end
+        S.viewLockReady = true;
+        S.userCam = true;
+    end
+
+    function enforceViewLock()
+        if ~S.viewLockReady, return; end
+        try, daspect(ax, [1 1 1]); catch, end
+        try, view(ax, S.viewAzEl(1), S.viewAzEl(2)); catch, end
+        % axis() 会把 camva 重置成“刚好塞进盒子”，必须在它之后再写回锁定视角
+        try
+            if ~isempty(S.axLim) && all(isfinite(S.axLim(:)))
+                axis(ax, S.axLim);
+            end
+        catch
+        end
+        try, axis(ax, 'vis3d'); catch, end
+        try
+            if ~isempty(S.camva) && isfinite(S.camva)
+                camva(ax, S.camva);
+            end
+        catch
+        end
+        try, zoom(ax, 'off'); catch, end
     end
 
     function cam = grabCamera()
@@ -461,12 +515,9 @@ updateTimelineLimits();
 
 %% ===== 机器人来源：导入外部 URDF / 回到内置 =====
     function cfg = robotCfg(q)
-        % 内置机器人走 CyberDuck 契约（含滚轮 mimic）；导入的机器人按关节名直接映射
-        if S.imported
-            cfg = cyberduck.applyConfig(S.robot, q, order);
-        else
-            cfg = cyberduck.applyConfig(S.robot, q);
-        end
+        % 内置：q 为本机 ID 顺序，applyConfig 会重排并展开滚轮 mimic
+        % 导入：按关节名直接映射
+        cfg = cyberduck.applyConfig(S.robot, q, order);
     end
 
     function onImportUrdf(~,~)
@@ -493,21 +544,22 @@ updateTimelineLimits();
 
     function onResetBuiltin(~,~)
         if ~S.imported
-            setStatus('当前已是内置 CyberDuck');
+            setStatus('当前已是内置 CyberDuck（本机 ID 1–15）');
             return;
         end
         catB = cyberduck.loadCatalog();
-        o = catB.actuated_joint_order;
+        o = catB.machine_joint_order;
         lk = cell(1, numel(o));
         for k = 1:numel(o), lk{k} = regexprep(o{k}, '_joint$', '_link'); end
         robotB = cyberduck.buildRigidBodyTree();
         q0 = cyberduck.qFromMap(catB.home_joint_pos, o);
-        applyRobot(robotB, o, lk, catB.limits_rad, 'CyberDuck_V2', '', q0);
-        setStatus('已回到内置 CyberDuck（15 关节）');
+        applyRobot(robotB, o, lk, catB.limits_rad, 'CyberDuck_V2', '', q0, catB.machine_joint_labels);
+        setStatus('已回到内置 CyberDuck（本机 ID 1–15）');
     end
 
-    function applyRobot(robotNew, o, lk, lim, robotName, urdfPath, q0)
+    function applyRobot(robotNew, o, lk, lim, robotName, urdfPath, q0, labels)
         % 把编辑器整体切到新机器人：关节名单 / 限位 / 表格 / 滑条 / 预览
+        if nargin < 8, labels = {}; end
         o = cellstr(string(o(:)'));
         nNew = numel(o);
         assert(nNew > 0, '该机器人没有可用关节');
@@ -518,7 +570,11 @@ updateTimelineLimits();
         try, delete(ax.Children); catch, end
 
         order = o; nJ = nNew; limitsRad = lim;
-        shortNames = shortenJointNames(order);
+        if isempty(urdfPath) && ~isempty(labels)
+            shortNames = idJointNames(order, labels);
+        else
+            shortNames = shortenJointNames(order);
+        end
 
         S.robot = robotNew; S.order = order; S.linkNames = lk;
         S.jointPos = zeros(nJ, 3); S.markers = gobjects(nJ, 1);
@@ -527,6 +583,7 @@ updateTimelineLimits();
         S.selectedJoint = 1; S.selectedRow = 1;
         S.seq = []; S.fingerprint = ''; S.previewReady = false;
         S.axLim = []; S.camva = []; S.viewAzEl = [135 22];
+        S.viewLockReady = false;
         S.camTarget = []; S.camUp = []; S.userCam = false;
         S.liveData = [];
         cacheJointAxes();
@@ -535,10 +592,15 @@ updateTimelineLimits();
         tbl.ColumnName = [{'t_s'}, shortNames];
         tbl.ColumnEditable = true(1, nJ + 1);
         tbl.Data = [0, rad2deg(q0(:)')];
-        pJoint.Title = sprintf(' 关节配置（°) · %s', robotName);
+        if isempty(urdfPath)
+            pJoint.Title = sprintf(' 关节配置（°) · %s · 本机ID', robotName);
+        else
+            pJoint.Title = sprintf(' 关节配置（°) · %s', robotName);
+        end
 
         showRow(1);
         updateTimelineLimits();
+        tryAttachTableWheel();
     end
 
     function clearSelectionArrow()
@@ -878,7 +940,7 @@ updateTimelineLimits();
             set(patches, 'HitTest', 'on', 'PickableParts', 'visible');
         catch
         end
-        % 空白画框的点击要落到窗口，才能旋转 / 平移 / 缩放
+        % 空白画框的点击落到窗口，才能拖动旋转（缩放/平移已锁定关闭）
         try, set(ax, 'ButtonDownFcn', ''); catch, end
     end
 
@@ -1253,12 +1315,10 @@ updateTimelineLimits();
             return;
         end
 
-        % ---- 三维视图：左键拖动旋转，右键平移，单击才选关节 ----
+        % ---- 三维视图：只可拖动旋转（大小锁定，禁止平移/滚轮缩放） ----
         if ~isOverAxes(cp, ax), return; end
-        if strcmp(sel,'alt')
-            S.panning = true; S.orbitLast = cp; S.didDrag = false; return;
-        end
-        if strcmp(sel,'extend')
+        if strcmp(sel,'alt') || strcmp(sel,'extend')
+            % 右键 / 中键也只旋转，不平移、不缩放
             beginOrbit(cp); return;
         end
         if strcmp(sel,'normal')
@@ -1320,15 +1380,10 @@ updateTimelineLimits();
             return;
         end
 
-        if S.panning && ~isempty(S.orbitLast)
-            d = cp - S.orbitLast; S.orbitLast = cp;
-            if norm(d) > 0
-                S.didDrag = true;
-                try, camdolly(ax, -d(1), -d(2), 0, 'movetarget', 'pixels'); catch, end
-                S.viewAzEl = ax.View;
-                drawnow limitrate nocallbacks
-            end
-            return;
+        % 平移已禁用：视图大小锁定，只允许旋转
+        if S.panning
+            S.panning = false;
+            beginOrbit(cp);
         end
 
         if S.viewPending && ~S.orbiting
@@ -1384,12 +1439,10 @@ updateTimelineLimits();
     end
 
     function rememberCamera()
+        % 只记方位角。大小用首次锁定值，axis() 放在 camva 之前，避免越转越大/越小。
         S.userCam = true;
         try, S.viewAzEl = ax.View; catch, end
-        try, S.axLim = axis(ax); catch, end
-        try, S.camva = camva(ax); catch, end
-        try, S.camTarget = camtarget(ax); catch, end
-        try, S.camUp = camup(ax); catch, end
+        enforceViewLock();
     end
 
     function tf = pointerOnRobot()
@@ -1420,38 +1473,144 @@ updateTimelineLimits();
         cp = get(fig,'CurrentPoint');
         overAx = isOverAxes(cp, ax);
         overJoint = isOverPanel(cp, pJoint);
-        if ~overAx && ~overJoint, return; end
+        overTable = isOverPanel(cp, pTable);
+        if ~overAx && ~overJoint && ~overTable, return; end
         cnt = 0;
         try, cnt = double(evt.VerticalScrollCount); catch, return; end
         if cnt == 0, return; end
-        % 空白画框：滚轮缩放。点在机体或关节配置上：仍是每格 2°
-        if overAx && ~pointerOnRobot()
-            zoomView(cnt);
+        % 表格：选中关节数字（蓝格）时滚轮改角度并刷新左侧预览；空白才横滑
+        if overTable
+            if S.tableJointArmed || tableJointColumnSelected()
+                nudgeSelectedJointDeg(2 * cnt);
+            end
             return;
         end
-        if S.updating, return; end
-        v = get(sldJoint,'Value') + 2 * cnt;
-        lim = jointLimDeg(S.selectedJoint);
-        v = min(max(v, lim(1)), lim(2));
-        setSliderQuiet(v);
-        applyJointValueDeg(v, true, true);
+        % 孪生预览：视图大小锁定，滚轮一律不缩放（空白处直接忽略）
+        if overAx && ~pointerOnRobot()
+            return;
+        end
+        % 机体 / 关节配置：±2° 调角
+        nudgeSelectedJointDeg(2 * cnt);
     end
 
-    function zoomView(steps)
-        % steps>0 放大（滚轮向上）
-        factor = 1.18 ^ steps;
+    function tf = tableJointColumnSelected()
+        % 蓝格在关节列（不是 t_s）时，滚轮应改角度
+        tf = false;
         try
-            camzoom(ax, factor);
-        catch
-        end
-        try
-            va = camva(ax);
-            if ~isfinite(va) || va < 2 || va > 75
-                camva(ax, min(max(va, 2), 75));
+            if ~isempty(S.jTable)
+                c = double(S.jTable.getSelectedColumn()); % 0 = t_s
+                r = double(S.jTable.getSelectedRow());
+                if c >= 1 && c <= nJ && r >= 0
+                    S.selectedJoint = c;
+                    S.selectedRow = r + 1;
+                    S.tableJointArmed = true;
+                    tf = true;
+                    return;
+                end
             end
         catch
         end
-        rememberCamera();
+        tf = S.tableJointArmed && S.selectedJoint >= 1 && S.selectedJoint <= nJ;
+    end
+
+    function nudgeSelectedJointDeg(deltaDeg)
+        if S.updating || S.playing, return; end
+        if isempty(S.selectedJoint) || S.selectedJoint < 1 || S.selectedJoint > nJ
+            return;
+        end
+        v = get(sldJoint,'Value') + deltaDeg;
+        lim = jointLimDeg(S.selectedJoint);
+        v = min(max(v, lim(1)), lim(2));
+        setSliderQuiet(v);
+        % 滚轮过程不整表重写（那是卡顿源），只改预览；松手后由定时器写回表格
+        applyJointValueDeg(v, true, false);
+        scheduleCommitPose();
+    end
+
+    function scheduleCommitPose()
+        try
+            stop(commitTimer);
+            start(commitTimer);
+        catch
+            commitLivePose();
+        end
+    end
+
+    function commitLivePose()
+        if ~isfield(S,'liveData') || isempty(S.liveData), return; end
+        data = S.liveData;
+        S.liveData = [];
+        S.updating = true;
+        try, tbl.Data = data; catch, end
+        S.updating = false;
+        S.seq = [];
+        updateDurationField();
+    end
+
+    function setTableJointArmed(tf)
+        S.tableJointArmed = logical(tf);
+        % 选中关节时彻底关掉 JScrollPane 滚轮，避免横滑条跟着跑
+        try
+            if ~isempty(S.jScroll)
+                S.jScroll.setWheelScrollingEnabled(~S.tableJointArmed);
+            end
+        catch
+        end
+    end
+
+    function tryAttachTableWheel()
+        % 接管 uitable 滚轮：选中关节→改角度且禁止横滑；空白→只横滑序列视图
+        try
+            drawnow;
+            [jTable, jScroll] = findJavaJTable(fig);
+            if isempty(jTable), return; end
+            S.jTable = jTable;
+            S.jScroll = jScroll;
+            if ~isempty(jScroll)
+                jScroll.setWheelScrollingEnabled(false); % 默认禁用，由我们决定何时横滑
+            end
+            hh = handle(jTable, 'CallbackProperties');
+            set(hh, 'MouseWheelMovedCallback', @onJavaTableWheel);
+            set(hh, 'MousePressedCallback', @onJavaTablePressed);
+            setTableJointArmed(false);
+        catch
+        end
+    end
+
+    function onJavaTableWheel(~, jEvt)
+        try
+            rot = double(jEvt.getWheelRotation());
+        catch
+            return;
+        end
+        if rot == 0, return; end
+        try, jEvt.consume(); catch, end   % 阻止默认滚动条行为
+        if S.tableJointArmed || tableJointColumnSelected()
+            nudgeSelectedJointDeg(2 * rot);
+            return;
+        end
+        % 空白处：手动横滑序列视图
+        try
+            if isempty(S.jScroll), return; end
+            bar = S.jScroll.getHorizontalScrollBar();
+            step = max(24, double(bar.getUnitIncrement()));
+            bar.setValue(double(bar.getValue()) + rot * step * 3);
+        catch
+        end
+    end
+
+    function onJavaTablePressed(~, jEvt)
+        % 点在无单元格的空白区 → 解除关节武装，滚轮改为横滑视图
+        try
+            pt = jEvt.getPoint();
+            r = double(S.jTable.rowAtPoint(pt));
+            c = double(S.jTable.columnAtPoint(pt));
+            if r < 0 || c < 0
+                setTableJointArmed(false);
+                setStatus('序列视图：滚轮可左右滑动；点关节数字后滚轮改角度');
+            end
+        catch
+        end
     end
 
     function setSliderQuiet(v)
@@ -1469,10 +1628,9 @@ updateTimelineLimits();
     end
 
     function onAxisDown(~,~)
-        if strcmp(fig.SelectionType,'alt')
-            S.panning = true;
-            S.orbitLast = get(fig,'CurrentPoint');
-            S.didDrag = false;
+        % 黄轴上：左键拖改角度；右键只旋转视图（禁止平移/缩放）
+        if strcmp(fig.SelectionType,'alt') || strcmp(fig.SelectionType,'extend')
+            beginOrbit(get(fig,'CurrentPoint'));
             return;
         end
         S.jointDragging = true;
@@ -1771,7 +1929,7 @@ updateTimelineLimits();
         data = tableDataDeg();
         row = max(1, min(S.selectedRow, size(data,1)));
         v = data(row, S.selectedJoint+1);
-        setStatus(sprintf('已选 %s = %.1f° — 拖黄轴、滚轮 ±2° 或滑条', ...
+        setStatus(sprintf('已选 %s = %.1f° — 滚轮 ±2°（滑动条锁定）· 点空白可横滑视图', ...
             shortNames{S.selectedJoint}, v));
     end
 
@@ -1833,7 +1991,7 @@ updateTimelineLimits();
         if live && ~finalize
             S.liveData = data;
             nowt = tic;
-            if S.lastPreviewTic==0 || toc(S.lastPreviewTic) > 0.03
+            if S.lastPreviewTic==0 || toc(S.lastPreviewTic) > 0.016
                 S.lastPreviewTic = nowt;
                 refreshPreview(deg2rad(data(row,2:end)), '', 'fast');
             end
@@ -1901,7 +2059,39 @@ updateTimelineLimits();
         end
     end
 
+    function onHomePose(~,~)
+        if S.imported
+            q0 = zeros(1, nJ);
+        else
+            q0 = cyberduck.qFromMap(cyberduck.loadCatalog().home_joint_pos, order);
+        end
+        data = tableDataDeg();
+        row = max(1, min(S.selectedRow, size(data, 1)));
+        qDeg = rad2deg(q0(:).');
+        for j = 1:nJ
+            lim = jointLimDeg(j);
+            qDeg(j) = min(max(qDeg(j), lim(1)), lim(2));
+        end
+        data(row, 2:end) = qDeg;
+        setTableDeg(data);
+        S.previewReady = false;
+        showRow(row);
+        setStatus(sprintf('KF#%d 已回零（HOME）', row));
+    end
+
+    function paintSymButton()
+        try
+            if get(chkSym,'Value')==1
+                set(chkSym,'BackgroundColor',C.good,'String','对称：开');
+            else
+                set(chkSym,'BackgroundColor',C.panel2,'String','对称：关');
+            end
+        catch
+        end
+    end
+
     function onSymmetryToggle(~,~)
+        paintSymButton();
         if ~symmetryEnabled()
             highlightOnly();
             setStatus('左右腿对称已关闭');
@@ -1937,11 +2127,22 @@ updateTimelineLimits();
 %% ===== callbacks =====
     function onSelect(~,event)
         if S.updating||isempty(event.Indices), return; end
-        S.selectedRow=event.Indices(1);
-        if size(event.Indices,2)>=2 && event.Indices(1,2)>=2
-            S.selectedJoint=event.Indices(1,2)-1;
+        S.selectedRow = event.Indices(1,1);
+        if size(event.Indices, 2) >= 2 && event.Indices(1,2) >= 2
+            j = event.Indices(1,2) - 1;   % 列2起 = 本机 ID 1–15
+            if j >= 1 && j <= nJ
+                setTableJointArmed(true);
+                selectJointForEdit(j);    % 预览黄箭头 / 滑条同步；滚轮改角不横滑
+            else
+                setTableJointArmed(false);
+                syncJointEditor();
+            end
+        else
+            % 点到 t_s 或清空选择 → 滚轮恢复为序列视图横滑
+            setTableJointArmed(false);
+            syncJointEditor();
+            setStatus('未选关节：在表格空白处滚轮可左右滑动序列视图');
         end
-        syncJointEditor(); highlightOnly();
         refreshPreview(rowQRad(S.selectedRow),sprintf('关键帧 #%d',S.selectedRow),'fast');
         data=tableDataDeg(); setPlayT(data(S.selectedRow,1),false);
         updateDurationField(); redrawTimeline();
@@ -1951,10 +2152,13 @@ updateTimelineLimits();
         if S.updating, return; end
         editedJoint = false;
         if ~isempty(event.Indices)
-            S.selectedRow=event.Indices(1);
-            if event.Indices(1,2)>=2
-                S.selectedJoint=event.Indices(1,2)-1;
-                editedJoint = true;
+            S.selectedRow = event.Indices(1,1);
+            if event.Indices(1,2) >= 2
+                j = event.Indices(1,2) - 1;
+                if j >= 1 && j <= nJ
+                    S.selectedJoint = j;
+                    editedJoint = true;
+                end
             end
         end
         if editedJoint && symmetryEnabled() && S.selectedJoint>=1 && S.selectedJoint<=nJ
@@ -1963,7 +2167,14 @@ updateTimelineLimits();
             data = writeMirroredDeg(data, row, S.selectedJoint, data(row, S.selectedJoint+1));
             S.updating = true; tbl.Data = data; S.updating = false;
         end
-        S.seq=[]; syncJointEditor();
+        S.seq=[];
+        if editedJoint
+            setTableJointArmed(true);
+            selectJointForEdit(S.selectedJoint);
+        else
+            setTableJointArmed(false);
+            syncJointEditor();
+        end
         refreshPreview(rowQRad(S.selectedRow),sprintf('关键帧 #%d',S.selectedRow),'fast');
         redrawTimeline(); updateTimelineLimits(); updateDurationField();
     end
@@ -2095,8 +2306,10 @@ updateTimelineLimits();
                     'SampleRateHz',editNum(edtFs,50),'Method',methods{ddMethod.Value}, ...
                     'JointOrder',order,'Limits',limitsRad,'RobotName',S.robotName);
             else
+                % 本机 ID 1–15 顺序（与表格列一致）
                 S.seq=cyberduck.makeSequence(kf,'Name',name, ...
-                    'SampleRateHz',editNum(edtFs,50),'Method',methods{ddMethod.Value});
+                    'SampleRateHz',editNum(edtFs,50),'Method',methods{ddMethod.Value}, ...
+                    'JointOrder',order,'RobotName','CyberDuck_V2');
             end
             out=cyberduck.saveSequence(S.seq);
             S.fingerprint=cyberduck.sequenceFingerprint(S.seq);
@@ -2158,22 +2371,199 @@ updateTimelineLimits();
             errordlg('取消「仅导出 (DryRun)」时必须先填串口名（例如 COM3）','缺少串口');
             return;
         end
-        setStatus('导出中…'); drawnow;
+
+        defaultDir = fullfile(cyberduck.projectRoot(), 'deploy', 'out');
+        if ~isfolder(defaultDir), mkdir(defaultDir); end
+        base0 = S.seq.name;
+        if isempty(base0), base0 = 'edited_motion'; end
+
+        idHint = machineIdHintText();
+        remind = sprintf([ ...
+            '将导出两份部署文件（列序 = 本机 ID 1–15）：\n\n', ...
+            '  • <名称>_joints.csv    实机 / SDK 回放\n', ...
+            '  • <名称>_deploy.json   完整序列（人读）\n\n', ...
+            '关节列顺序：\n%s\n', ...
+            '命名规则：只填「名称」前缀，后缀由程序自动加。\n', ...
+            '示例：名称 = %s  →  %s_joints.csv / %s_deploy.json\n\n', ...
+            '默认目录：\n  %s\n\n', ...
+            '点「打开资源管理器」后选择目录并确认文件名。'], ...
+            idHint, base0, base0, base0, defaultDir);
+        choice = questdlg(remind, '导出部署包 — 目录与命名', ...
+            '打开资源管理器…', '取消', '打开资源管理器…');
+        if ~strcmp(choice, '打开资源管理器…')
+            setStatus('已取消导出');
+            return;
+        end
+
+        [f, pth] = uiputfile( ...
+            {'*_joints.csv','关节 CSV (*_joints.csv)'; ...
+             '*.csv','CSV 文件 (*.csv)'; ...
+             '*.*','所有文件'}, ...
+            '选择导出目录与文件名（将同时写出 _joints.csv 与 _deploy.json）', ...
+            fullfile(defaultDir, [base0 '_joints.csv']));
+        if isequal(f, 0) || isequal(pth, 0)
+            setStatus('已取消导出');
+            return;
+        end
+
+        [~, stem, ~] = fileparts(f);
+        baseName = regexprep(stem, '(_joints|_deploy)$', '', 'ignorecase');
+        if isempty(baseName)
+            errordlg('文件名不能为空。请使用类似 motion_joints.csv 的名称。','导出');
+            return;
+        end
+
+        setStatus(sprintf('导出中… → %s', pth)); drawnow;
         try
-            result=cyberduck.executeOnRobot(S.seq,'DryRun',dry,'Port',port, ...
-                'RequireFingerprint',S.fingerprint);
+            result = cyberduck.executeOnRobot(S.seq, 'DryRun', dry, 'Port', port, ...
+                'RequireFingerprint', S.fingerprint, ...
+                'OutDir', pth, 'BaseName', baseName);
             if result.dry_run
-                setStatus(sprintf('已导出 %d 帧（仅文件，未下发）fp=%s', ...
-                    result.frames, result.fingerprint));
+                setStatus(sprintf('已导出 %d 帧 → %s  |  %s / %s', ...
+                    result.frames, pth, [baseName '_joints.csv'], [baseName '_deploy.json']));
+                msgbox(sprintf([ ...
+                    '导出完成（仅文件，未下发串口）\n\n', ...
+                    '目录：\n  %s\n\n', ...
+                    '文件：\n  %s\n  %s\n\n', ...
+                    '列序：本机 ID 1–15\n', ...
+                    'fingerprint: %s'], ...
+                    pth, [baseName '_joints.csv'], [baseName '_deploy.json'], ...
+                    result.fingerprint), '导出完成', 'help');
             else
                 pname = port;
                 if isfield(result,'port'), pname = result.port; end
-                setStatus(sprintf('已向 %s 下发 %d 帧 fp=%s', ...
-                    pname, result.frames, result.fingerprint));
+                setStatus(sprintf('已向 %s 下发 %d 帧；文件在 %s', ...
+                    pname, result.frames, pth));
             end
         catch ME
             setStatus(['导出失败: ' ME.message]); errordlg(ME.message,'导出失败');
         end
+    end
+
+    function txt = machineIdHintText()
+        catM = cyberduck.loadCatalog();
+        n = numel(catM.machine_joint_order);
+        lines = cell(1, n);
+        for ii = 1:n
+            lab = catM.machine_joint_labels{ii};
+            lines{ii} = sprintf('  %2d  %s', ii, lab);
+        end
+        txt = strjoin(lines, sprintf('\n'));
+    end
+
+    function onImportPose(~,~)
+        % 导入当前姿态：按本机 ID 1–15 顺序粘贴角度，映射到内部 actuated 顺序后预览。
+        if S.imported
+            errordlg('导入姿态的本机 ID 约定仅适用于内置 CyberDuck；请先点「内置」。','提示');
+            return;
+        end
+        hint = sprintf(['粘贴本机 ID 1–15 角度（可只给 1–14，嘴保持原值）。\n', ...
+            '分隔：空格 / 逗号 / 分号 / 换行\n\n本机 ID：\n%s'], ...
+            machineIdHintText());
+
+        dFig = figure('Name','导入当前姿态（本机 ID）', ...
+            'NumberTitle','off','MenuBar','none','ToolBar','none', ...
+            'Color',C.panel,'Position',[520 280 540 460], ...
+            'WindowStyle','modal','Resize','off');
+        uicontrol(dFig,'Style','text','String',hint, ...
+            'Units','normalized','Position',[0.04 0.52 0.92 0.44], ...
+            'BackgroundColor',C.panel,'ForegroundColor',C.muted, ...
+            'FontSize',9,'HorizontalAlignment','left');
+        edtPose = uicontrol(dFig,'Style','edit','Max',5,'Min',0, ...
+            'String','', ...
+            'Units','normalized','Position',[0.04 0.20 0.92 0.30], ...
+            'BackgroundColor',C.panel2,'ForegroundColor',C.text, ...
+            'FontName','Consolas','FontSize',10,'HorizontalAlignment','left');
+        chkDeg = uicontrol(dFig,'Style','checkbox','String','输入为度 (°)，未勾选则按弧度 (rad)', ...
+            'Value',0,'Units','normalized','Position',[0.04 0.12 0.70 0.06], ...
+            'BackgroundColor',C.panel,'ForegroundColor',C.text,'FontSize',9);
+        mkBtn(dFig,'从文件…',[0.04 0.03 0.18 0.07],C.panel2,@onPickPoseFile);
+        mkBtn(dFig,'应用并查看',[0.40 0.03 0.26 0.07],C.good,@onApplyPoseDlg);
+        mkBtn(dFig,'取消',[0.70 0.03 0.22 0.07],C.danger,@(~,~) close(dFig));
+
+        function onPickPoseFile(~,~)
+            [f, p] = uigetfile( ...
+                {'*.txt;*.csv;*.json','姿态文件 (*.txt,*.csv,*.json)';'*.*','所有文件'}, ...
+                '选择关节角度文件');
+            if isequal(f, 0), return; end
+            raw = fileread(fullfile(p, f));
+            if endsWith(lower(f), '.json')
+                try
+                    js = jsondecode(raw);
+                    if isnumeric(js)
+                        raw = sprintf('%.10g ', js(:));
+                    elseif isstruct(js) && isfield(js,'q')
+                        raw = sprintf('%.10g ', js.q(:)');
+                    elseif isstruct(js) && isfield(js,'angles')
+                        raw = sprintf('%.10g ', js.angles(:)');
+                    end
+                catch
+                end
+            end
+            edtPose.String = strtrim(raw);
+        end
+
+        function onApplyPoseDlg(~,~)
+            raw = edtPose.String;
+            if iscell(raw), raw = strjoin(raw, sprintf('\n')); end
+            vals = parseAngleList(raw);
+            if isempty(vals)
+                errordlg('没有解析到数字。请按本机 ID 1–15 粘贴角度。','导入姿态');
+                return;
+            end
+            asDeg = get(chkDeg,'Value') == 1;
+            try
+                applyImportedPose(vals(:)', asDeg);
+                close(dFig);
+            catch ME
+                errordlg(ME.message, '导入姿态失败');
+            end
+        end
+    end
+
+    function applyImportedPose(vals, asDeg)
+        % 表格列已是本机 ID 1–15，直接写入对应列
+        vals = double(vals(:)');
+        nIn = numel(vals);
+        if nIn < 14 || nIn > 15
+            error('需要 14 或 15 个角度（本机 ID 1–14 / 1–15），当前 %d 个。', nIn);
+        end
+
+        data = tableDataDeg();
+        row = max(1, min(S.selectedRow, size(data, 1)));
+        qRowDeg = data(row, 2:end);
+        if asDeg
+            qInDeg = vals;
+        else
+            qInDeg = rad2deg(vals);
+        end
+        nApply = min(nIn, nJ);
+        for j = 1:nApply
+            lim = jointLimDeg(j);
+            qRowDeg(j) = min(max(qInDeg(j), lim(1)), lim(2));
+        end
+        data(row, 2:end) = qRowDeg;
+        setTableDeg(data);
+        S.previewReady = false;
+        showRow(row);
+        unitTag = 'rad';
+        if asDeg, unitTag = 'deg'; end
+        setStatus(sprintf('已导入姿态并查看：KF#%d  本机ID 1–%d（%s）', ...
+            row, nApply, unitTag));
+    end
+
+    function vals = parseAngleList(raw)
+        vals = [];
+        if isempty(raw), return; end
+        raw = char(string(raw));
+        raw = strrep(raw, '，', ',');
+        raw = strrep(raw, '；', ';');
+        raw = strrep(raw, '、', ',');
+        tok = regexp(raw, '[^0-9eE+\-\.]+', 'split');
+        tok = tok(~cellfun(@isempty, tok));
+        if isempty(tok), return; end
+        vals = str2double(tok);
+        vals = vals(~isnan(vals));
     end
 
     function onLoadPreset(~,~)
@@ -2186,6 +2576,10 @@ updateTimelineLimits();
         path=fullfile(cyberduck.projectRoot(),'sequences',[v '.json']);
         if ~isfile(path), cyberduck.createDemoMotions(); end
         seq=cyberduck.loadSequence(path);
+        % 旧示例可能是 actuated 顺序：统一重排到本机 ID 再填表
+        if ~isequal(cellstr(string(seq.joint_order(:)')), order)
+            seq = cyberduck.toMachineSequence(seq);
+        end
         if isfield(seq,'keyframes_t')
             setTableDeg([seq.keyframes_t(:), rad2deg(seq.keyframes_q)]);
         else
@@ -2203,7 +2597,9 @@ updateTimelineLimits();
     end
 
     function onClose(~,~)
-        S.playing=false; delete(fig);
+        S.playing=false;
+        try, stop(commitTimer); delete(commitTimer); catch, end
+        delete(fig);
     end
 
 try, cyberduck.createDemoMotions(); catch, end
@@ -2212,6 +2608,68 @@ end
 function names = shortenJointNames(order)
 names=cell(size(order));
 for i=1:numel(order), names{i}=regexprep(order{i},'_joint$',''); end
+end
+
+function [jTable, jScroll] = findJavaJTable(hFig)
+%FINDJAVAJTABLE 找 uitable 的 JTable 及其外层 JScrollPane。
+jTable = []; jScroll = [];
+try
+    warning('off', 'MATLAB:HandleGraphics:ObsoletedProperty:JavaFrame');
+    jf = get(hFig, 'JavaFrame');
+    if isempty(jf), return; end
+    root = jf.getFigurePanelContainer;
+    [jTable, jScroll] = findJTableRecursive(root);
+catch
+    jTable = []; jScroll = [];
+end
+end
+
+function [jTable, jScroll] = findJTableRecursive(parent)
+jTable = []; jScroll = [];
+if isempty(parent), return; end
+try
+    if isa(parent, 'javax.swing.JScrollPane')
+        view = parent.getViewport.getView;
+        if isa(view, 'javax.swing.JTable')
+            jTable = view;
+            jScroll = parent;
+            return;
+        end
+    end
+    if isa(parent, 'javax.swing.JTable')
+        jTable = parent;
+        try
+            p = parent.getParent;
+            while ~isempty(p)
+                if isa(p, 'javax.swing.JScrollPane')
+                    jScroll = p; break;
+                end
+                p = p.getParent;
+            end
+        catch
+        end
+        return;
+    end
+    comps = parent.getComponents;
+    for i = 1:numel(comps)
+        [jTable, jScroll] = findJTableRecursive(comps(i));
+        if ~isempty(jTable), return; end
+    end
+catch
+    jTable = []; jScroll = [];
+end
+end
+
+function names = idJointNames(order, labels)
+% 表头：1:右踝/右轮 或 1:r_ankle
+names = cell(size(order));
+for i = 1:numel(order)
+    if nargin >= 2 && ~isempty(labels) && numel(labels) >= i && ~isempty(labels{i})
+        names{i} = sprintf('%d:%s', i, labels{i});
+    else
+        names{i} = sprintf('%d:%s', i, regexprep(order{i}, '_joint$', ''));
+    end
+end
 end
 
 function [robot, order, linkNames, limits, robotName] = loadUrdfRobot(urdfPath)

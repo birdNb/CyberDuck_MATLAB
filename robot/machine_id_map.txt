@@ -1,0 +1,23 @@
+CyberDuck 本机关节 ID（导出 / 导入姿态 / 实机序列列序）
+
+ ID | 关节名                 | 说明
+----+------------------------+------------------
+  1 | r_ankle_joint          | 右踝 / 右轮
+  2 | r_calf_joint           | 右膝
+  3 | r_hip_pitch_joint      | 右髋 pitch
+  4 | r_hip_roll_joint       | 右髋 roll
+  5 | r_hip_yaw_joint        | 右髋 yaw
+  6 | l_ankle_joint          | 左踝 / 左轮
+  7 | l_calf_joint           | 左膝
+  8 | l_hip_pitch_joint      | 左髋 pitch
+  9 | l_hip_roll_joint       | 左髋 roll
+ 10 | l_hip_yaw_joint        | 左髋 yaw
+ 11 | head_pitch_joint       | 头俯仰 head pitch
+ 12 | neck_pitch_joint       | 脖子俯仰 neck pitch
+ 13 | head_yaw_joint         | 头偏航 head yaw
+ 14 | head_roll_joint        | 头侧倾 head roll
+ 15 | mouth_joint            | 嘴 mouth
+
+说明：
+- 编辑器表格 / 孪生内部仍用 actuated_joint_order（URDF 顺序）
+- 导出 CSV/JSON 与串口下发按上表 ID 1–15 重排列

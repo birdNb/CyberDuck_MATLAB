@@ -1,7 +1,7 @@
 function report = validateSequence(seq, varargin)
 %VALIDATESEQUENCE 检查关节位置序列是否满足孪生/实机同一契约。
 %
-% 契约：编辑、确认、执行使用同一套关节位置（actuated_joint_order，单位 rad）。
+% 契约：编辑/孪生用 actuated_joint_order；导出可用 machine_joint_order（ID 1–15）。
 % 校验：关节顺序、限位、时间单调、NaN/Inf。
 
 p = inputParser;
@@ -27,11 +27,15 @@ end
 
 order = cellstr(string(seq.joint_order(:)'));
 if isCyberDuck
-    expected = cat.actuated_joint_order;
-    if ~isequal(order, expected)
+    expectedAct = cat.actuated_joint_order;
+    expectedMach = cat.machine_joint_order;
+    if isequal(order, expectedAct) || isequal(order, expectedMach)
+        % ok：内部顺序或本机 ID 1–15 顺序
+    else
         report.ok = false;
         report.errors{end+1} = sprintf( ...
-            'joint_order 必须与实机 actuated_joint_order 完全一致（%d 路）', numel(expected));
+            'joint_order 须为 actuated_joint_order 或 machine_joint_order（均为 %d 路）', ...
+            numel(expectedAct));
     end
 end
 

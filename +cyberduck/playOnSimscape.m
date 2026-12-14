@@ -13,23 +13,29 @@ root = cyberduck.projectRoot();
 slx = fullfile(root, 'models', 'CyberDuck_Twin.slx');
 assert(isfile(slx), '请先运行 cyberduck.importSimscapeModel');
 
-% 导出驱动时间序列到工作区（确认=执行同一 q）
+% Simscape 接线按 actuated_joint_order；序列若为本机 ID 顺序则先重排
+cat = cyberduck.loadCatalog();
+qDrive = seq.q;
+orderDrive = cellstr(string(seq.joint_order(:)'));
+if isequal(orderDrive, cat.machine_joint_order)
+    qDrive = cyberduck.reorderJoints(seq.q, orderDrive, cat.actuated_joint_order);
+    orderDrive = cat.actuated_joint_order;
+end
+
 assignin('base', 'cyberduck_seq_name', seq.name);
-assignin('base', 'cyberduck_joint_order', seq.joint_order);
+assignin('base', 'cyberduck_joint_order', orderDrive);
 assignin('base', 'cyberduck_t', seq.t(:));
-assignin('base', 'cyberduck_q', seq.q);
+assignin('base', 'cyberduck_q', qDrive);
 assignin('base', 'cyberduck_fingerprint', cyberduck.sequenceFingerprint(seq));
 
-% timeseries 结构: 每列一个关节
-ts = timeseries(seq.q, seq.t(:), 'Name', 'cyberduck_q_ts');
+ts = timeseries(qDrive, seq.t(:), 'Name', 'cyberduck_q_ts');
 ts.DataInfo.Units = 'rad';
 assignin('base', 'cyberduck_q_ts', ts);
 
-% 也写 MAT，供模型 From File 使用
 matPath = fullfile(root, 'models', 'cyberduck_joint_drive.mat');
 t = seq.t(:); %#ok<NASGU>
-q = seq.q; %#ok<NASGU>
-joint_order = seq.joint_order; %#ok<NASGU>
+q = qDrive; %#ok<NASGU>
+joint_order = orderDrive; %#ok<NASGU>
 fingerprint = cyberduck.sequenceFingerprint(seq); %#ok<NASGU>
 save(matPath, 't', 'q', 'joint_order', 'fingerprint');
 

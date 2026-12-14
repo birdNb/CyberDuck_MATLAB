@@ -43,6 +43,40 @@
     "head_roll_joint",
     "mouth_joint"
   ],
+  "machine_joint_order": [
+    "r_ankle_joint",
+    "r_calf_joint",
+    "r_hip_pitch_joint",
+    "r_hip_roll_joint",
+    "r_hip_yaw_joint",
+    "l_ankle_joint",
+    "l_calf_joint",
+    "l_hip_pitch_joint",
+    "l_hip_roll_joint",
+    "l_hip_yaw_joint",
+    "head_pitch_joint",
+    "neck_pitch_joint",
+    "head_yaw_joint",
+    "head_roll_joint",
+    "mouth_joint"
+  ],
+  "machine_joint_labels": [
+    "右踝/右轮",
+    "右膝",
+    "右髋 pitch",
+    "右髋 roll",
+    "右髋 yaw",
+    "左踝/左轮",
+    "左膝",
+    "左髋 pitch",
+    "左髋 roll",
+    "左髋 yaw",
+    "头俯仰 head pitch",
+    "脖子俯仰 neck pitch",
+    "头偏航 head yaw",
+    "头侧倾 head roll",
+    "嘴 mouth"
+  ],
   "position_joint_order": [
     "r_hip_yaw_joint",
     "r_hip_roll_joint",
@@ -120,8 +154,8 @@
     "mouth_joint": 0.0
   },
   "contract": {
-    "edit": "同一套关节位置关键帧",
-    "confirm": "孪生回放用同一套关节位置",
-    "execute": "实机下发用同一套关节位置，不做重映射"
+    "edit": "编辑/孪生内部用 actuated_joint_order",
+    "confirm": "孪生回放用同一套关节位置（actuated 顺序）",
+    "execute": "导出/下发按本机 machine_joint_order（ID 1–15）重排列"
   }
 }

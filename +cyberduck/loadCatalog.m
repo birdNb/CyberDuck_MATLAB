@@ -9,4 +9,14 @@ cat.joint_order_all = cellstr(string(cat.joint_order_all(:)'));
 cat.actuated_joint_order = cellstr(string(cat.actuated_joint_order(:)'));
 cat.position_joint_order = cellstr(string(cat.position_joint_order(:)'));
 cat.velocity_joint_order = cellstr(string(cat.velocity_joint_order(:)'));
+if isfield(cat, 'machine_joint_order')
+    cat.machine_joint_order = cellstr(string(cat.machine_joint_order(:)'));
+else
+    cat.machine_joint_order = cat.actuated_joint_order;
+end
+if isfield(cat, 'machine_joint_labels')
+    cat.machine_joint_labels = cellstr(string(cat.machine_joint_labels(:)'));
+else
+    cat.machine_joint_labels = cat.machine_joint_order;
+end
 end

@@ -2,7 +2,7 @@ function createDemoMotions()
 %CREATEDEMOMOTIONS 生成示例姿势序列（编辑/确认/执行共用）。
 
 cat = cyberduck.loadCatalog();
-order = cat.actuated_joint_order;
+order = cat.machine_joint_order;   % 本机 ID 1–15，与编辑器表格一致
 home = cyberduck.qFromMap(cat.home_joint_pos, order);
 stand = cyberduck.qFromMap(cat.stand_joint_pos, order);
 

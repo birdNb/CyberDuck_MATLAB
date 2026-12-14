@@ -8,7 +8,16 @@ function cfg = applyConfig(robot, qActuated, jointOrder)
 % 持久化目录与索引，减少滑条拖动时的开销。
 
 if nargin >= 3 && ~isempty(jointOrder)
-    cfg = applyConfigGeneric(robot, qActuated, jointOrder);
+    orderIn = cellstr(string(jointOrder(:)'));
+    catTmp = cyberduck.loadCatalog();
+    % 本机 ID 顺序 / 任意排列：先重排到 actuated，再走 mimic 路径
+    if numel(orderIn) == numel(catTmp.actuated_joint_order) && ...
+            all(ismember(orderIn, catTmp.actuated_joint_order))
+        qAct = cyberduck.reorderJoints(qActuated, orderIn, catTmp.actuated_joint_order);
+        cfg = cyberduck.applyConfig(robot, qAct);
+        return;
+    end
+    cfg = applyConfigGeneric(robot, qActuated, orderIn);
     return;
 end
 

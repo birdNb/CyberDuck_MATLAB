@@ -28,9 +28,14 @@ parse(p, varargin{:});
 cat = cyberduck.loadCatalog();
 if ~isempty(p.Results.JointOrder)
     order = cellstr(string(p.Results.JointOrder(:)'));
-    contractKind = 'generic';
+    if isequal(order, cat.actuated_joint_order) || isequal(order, cat.machine_joint_order)
+        contractKind = 'cyberduck';
+    else
+        contractKind = 'generic';
+    end
 else
-    order = cat.actuated_joint_order;
+    % 默认按本机 ID 1–15 生成（与编辑器表格一致）
+    order = cat.machine_joint_order;
     contractKind = 'cyberduck';
 end
 nJ = numel(order);
@@ -79,12 +84,18 @@ seq.unit = 'rad';
 seq.contract_kind = contractKind;
 seq.sample_rate_hz = fs;
 seq.joint_order = order;
+if strcmp(contractKind, 'cyberduck') && isequal(order, cat.machine_joint_order)
+    seq.joint_order_scheme = 'machine_id';
+    if isfield(cat, 'machine_joint_labels')
+        seq.machine_joint_labels = cat.machine_joint_labels(:);
+    end
+end
 seq.t = t;
 seq.q = q;
 seq.keyframes_t = tK;
 seq.keyframes_q = qK;
 seq.contract = 'edit/confirm/execute share identical joint positions';
-if ~isempty(p.Results.JointOrder)
+if strcmp(contractKind, 'generic')
     seq.limits_rad = p.Results.Limits;   % 通用契约自带限位，供后续校验
 end
 seq.created_utc = char(datetime('now', 'TimeZone', 'UTC', 'Format', 'yyyy-MM-dd''T''HH:mm:ss''Z'''));

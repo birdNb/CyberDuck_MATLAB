@@ -1,0 +1,25 @@
+[cyberduck] path ready: D:\microDuck\CyberDuck_MATLAB
+下一步:
+  1) cyberduck.createDemoMotions
+  2) cyberduck.importSimscapeModel   % 需要 Simscape Multibody
+  3) CyberDuckMotionEditor           % 动作编辑器 GUI
+  4) cyberduck.confirmInTwin('sequences/nod_hello.json')
+  5) cyberduck.executeOnRobot('sequences/nod_hello.json')
+[run_editor] launching CyberDuckMotionEditor...
+[cyberduck] 已保存序列: D:\microDuck\CyberDuck_MATLAB\sequences\home_hold.json
+[cyberduck] 已保存序列: D:\microDuck\CyberDuck_MATLAB\sequences\nod_hello.json
+[cyberduck] 已保存序列: D:\microDuck\CyberDuck_MATLAB\sequences\lean_forward.json
+[cyberduck] 示例动作已写入 sequences/
+[run_editor] editor opened.
+[警告: 执行为类 matlab.ui.Figure 定义的事件 SizeChanged 的侦听程序回调时出现错误:
+对象无效或已删除。
+
+出错 <a href="matlab:matlab.internal.language.introspective.errorDocCallback('robotics.manip.internal.FigureManager/updateBannerPos', 'D:\MATLAB\R2022a\toolbox\robotics\robotmanip\+robotics\+manip\+internal\FigureManager.m', 207)" style="font-weight:bold">robotics.manip.internal.FigureManager/updateBannerPos</a> (<a href="matlab: opentoline('D:\MATLAB\R2022a\toolbox\robotics\robotmanip\+robotics\+manip\+internal\FigureManager.m',207,0)">第 207 行</a>)
+            obj.InfoPanel.Position = panelPos;
+
+出错 <a href="matlab:matlab.internal.language.introspective.errorDocCallback('robotics.manip.internal.FigureManager/resize', 'D:\MATLAB\R2022a\toolbox\robotics\robotmanip\+robotics\+manip\+internal\FigureManager.m', 183)" style="font-weight:bold">robotics.manip.internal.FigureManager/resize</a> (<a href="matlab: opentoline('D:\MATLAB\R2022a\toolbox\robotics\robotmanip\+robotics\+manip\+internal\FigureManager.m',183,0)">第 183 行</a>)
+            updateBannerPos(obj);
+
+出错 <a href="matlab:matlab.internal.language.introspective.errorDocCallback('robotics.manip.internal.FigureManager>@(~,~)resize(obj)', 'D:\MATLAB\R2022a\toolbox\robotics\robotmanip\+robotics\+manip\+internal\FigureManager.m', 106)" style="font-weight:bold">robotics.manip.internal.FigureManager>@(~,~)resize(obj)</a> (<a href="matlab: opentoline('D:\MATLAB\R2022a\toolbox\robotics\robotmanip\+robotics\+manip\+internal\FigureManager.m',106,0)">第 106 行</a>)
+                obj.Listeners.Resize = addlistener(obj.Parent, 'SizeChanged',
+                @(~,~)resize(obj));] 
