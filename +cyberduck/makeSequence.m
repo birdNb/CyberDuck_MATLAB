@@ -6,8 +6,9 @@ function seq = makeSequence(keyframes, varargin)
 %   .q     1x15 或 containers.Map/struct（actuated joints，rad）
 %
 % Name-Value:
-%   SampleRateHz (50)  插值采样率
-%   Method ('pchip')   插值方法
+%   SampleRateHz (50)  插值采样率；FramesPerSpan>0 时不使用
+%   FramesPerSpan (0)  每个关键帧间隔均匀采样的帧数（不含下一关键帧）
+%   Method ('pchip')   插值方法；FramesPerSpan>0 时编辑器会传 linear
 %   Name ('untitled')
 %   Mode ('pose')      'pose' | 'skate'（skate 时另需 ankle_vel 关键帧）
 %   JointOrder ({})    非空则走"通用契约"：按给定关节名（导入的 URDF），
@@ -17,6 +18,7 @@ function seq = makeSequence(keyframes, varargin)
 
 p = inputParser;
 addParameter(p, 'SampleRateHz', 50, @(x) isnumeric(x) && x > 0);
+addParameter(p, 'FramesPerSpan', 0, @(x) isnumeric(x) && x >= 0);
 addParameter(p, 'Method', 'pchip', @ischar);
 addParameter(p, 'Name', 'untitled', @ischar);
 addParameter(p, 'Mode', 'pose', @ischar);
@@ -60,14 +62,30 @@ if any(diff(tK) <= 0)
     error('cyberduck:makeSequence', '关键帧时间必须唯一且递增');
 end
 
-fs = p.Results.SampleRateHz;
-t = (tK(1):1/fs:tK(end)).';
-if t(end) < tK(end)
-    t(end+1, 1) = tK(end); %#ok<AGROW>
+nPer = round(p.Results.FramesPerSpan);
+if nPer >= 2 && nK >= 2
+    % 每一段（两个关键帧之间）均匀取 nPer 帧，下一段起点不重复
+    t = zeros((nK - 1) * nPer + 1, 1);
+    for i = 1:nK-1
+        seg = linspace(tK(i), tK(i+1), nPer + 1).';
+        i0 = (i - 1) * nPer + 1;
+        t(i0:i0+nPer-1) = seg(1:nPer);
+    end
+    t(end) = tK(end);
+    dt = median(diff(t));
+    fs = 1 / dt;
+    method = 'linear';
+else
+    fs = p.Results.SampleRateHz;
+    t = (tK(1):1/fs:tK(end)).';
+    if t(end) < tK(end)
+        t(end+1, 1) = tK(end); %#ok<AGROW>
+    end
+    method = p.Results.Method;
 end
 q = zeros(numel(t), nJ);
 for j = 1:nJ
-    q(:, j) = interp1(tK, qK(:, j), t, p.Results.Method);
+    q(:, j) = interp1(tK, qK(:, j), t, method);
 end
 
 seq = struct();

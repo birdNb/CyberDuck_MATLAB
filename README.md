@@ -1,10 +1,187 @@
-# CyberDuck 数字孪生动作编辑器（MATLAB / Simscape Multibody）
+# CyberDuck 数字孪生动作编辑器
 
-结论口径：**孪生里通过的动作，可以原样上实机。**
+用 MATLAB 摆 CyberDuck 的关节姿态，在三维预览里看动作，再把同一套关节角导出给实机。
 
-编辑、确认、执行三步读**同一套关节位置序列**（15 路主动关节，单位 rad，顺序固定）。不做重映射、不改单位、不改顺序；用 fingerprint 保证确认与下发是同一份数据。
+编辑器界面是 `apps/CyberDuckMotionEditor.m`。关节运算、校验、回放和导出都在 `+cyberduck/` 包里。
 
-机器人描述来源：[HT_CyberDuck_lab](https://github.com/birdNb/HT_CyberDuck_lab) → `CyberDuck_V2.xml` / `cyberduck_v2_constants.py`。
+---
+
+## 它在做什么
+
+一条动作分两层：
+
+1. **关键帧**  
+   表格里的少数几行。每行是一个时刻（秒）和 15 个关节角（度）。这是你改的东西。
+
+2. **采样序列**  
+   点「生成序列」之后，按采样率把关键帧插成密轨迹（默认 50 Hz，单位弧度）。播放、孪生确认、导出用的都是这一份。
+
+```
+摆姿态（度，本机 ID 1–15）
+        ↓
+生成序列（弧度，同一顺序）
+        ↓
+左侧预览 / ▶ 播放
+        ↓
+导出 *_joints.csv 与 *_deploy.json
+        ↓
+可选：串口下发到实机
+```
+
+预览和导出读的是同一组关节角，不换单位、不改 ID 顺序。  
+有一个例外：写进三维模型时，**12 号脖子俯仰会取反**。表格和导出文件仍是电机角，只有画面上的脖子方向反过来，用来对齐实机。
+
+---
+
+## 怎么打开
+
+需要 MATLAB R2022a 或更新版本，以及 Robotics System Toolbox。  
+Simscape Multibody 只在做动力学孪生时才需要。真下发还要用 MATLAB 的 `serialport`。
+
+```matlab
+cd('d:\microDuck\CyberDuck_MATLAB')
+setup_path
+CyberDuckMotionEditor
+```
+
+也可以运行 `run_editor`。命令行演示是 `startup_demo`。
+
+打开后是一帧默认姿态（轮行收缩）。腿的角度在 `robot/joint_catalog.json` 的 `drive_default_deg` 里。头颈初始值是电机角：头俯仰 87.16°，脖子俯仰 83.16°，头 yaw / roll 为 0°。
+
+---
+
+## 界面四块
+
+| 区域 | 做什么 |
+| --- | --- |
+| 顶栏 | 换机器人、加载或导入动作、生成序列、确认、导出 |
+| 左上 | 刚体树预览。拖动只旋转，滚轮不缩放 |
+| 左下 | 当前关键帧：选关节、滑条、对称、回零、新建、增删帧 |
+| 右上 | 关键帧表。列顺序是本机 ID 1–15，单位是度 |
+| 右下 | 时间轴、采样率、插值、播放速度、串口 |
+
+点表格里的角度会选中该关节，预览上出现黄轴。此时滚轮以 ±2° 改角度，横滑条不动。点表格空白处，滚轮才左右滚动表格。
+
+点机体可选中对应关节。左右对称打开后，改一条腿，另一条腿跟着变：髋 pitch、膝、踝同号，髋 roll 和 yaw 取反。
+
+---
+
+## 顶栏和左下按钮
+
+| 按钮 | 结果 |
+| --- | --- |
+| 导入 URDF | 换成别的机器人。只认转动关节，预览按关节名驱动，不走 CyberDuck 的滚轮耦合 |
+| 内置 | 回到 CyberDuck 的 15 个关节 |
+| 刷新预览 | 按当前姿态重画模型，并重新锁定视野大小 |
+| 导入姿态 | 粘贴或读入一帧 14 或 15 个角度，写入当前关键帧 |
+| 导入动作 | 读回以前导出的 `*_joints.csv` 或 `*_deploy.json`，可直接播放，也能改关键帧 |
+| 加载 | 载入内置示例 `home_hold` / `nod_hello` / `lean_forward` |
+| 生成序列 | 把表格插成密采样，存到 `sequences/` |
+| 孪生确认 | 用刚体树把整段序列再播一遍 |
+| 导出 | 先说明命名规则，再用资源管理器选目录和文件名 |
+| 回零 | 只把当前关键帧设成默认姿态 |
+| 新建 | 先把当前动作存进 `sequences/`，再清空时间轴，留下一帧默认姿态 |
+| 追加 / 复制 / 插入 / 删除 | 改关键帧行 |
+
+导出得到两个文件：
+
+- `<名称>_joints.csv`：`t_s` 加 `id01` … `id15`，单位弧度
+- `<名称>_deploy.json`：同一条序列，并带上关键帧，方便再导回来编辑
+
+勾选「仅导出」时不打开串口。取消勾选并填写端口（如 `COM3`）才会下发。
+
+---
+
+## 关节顺序
+
+编辑、播放、导出都用本机 ID。定义在 `robot/joint_catalog.json` 的 `machine_joint_order`。
+
+| ID | 关节 |
+| --- | --- |
+| 1 | 右踝 / 右轮 |
+| 2 | 右膝 |
+| 3 | 右髋 pitch |
+| 4 | 右髋 roll |
+| 5 | 右髋 yaw |
+| 6 | 左踝 / 左轮 |
+| 7 | 左膝 |
+| 8 | 左髋 pitch |
+| 9 | 左髋 roll |
+| 10 | 左髋 yaw |
+| 11 | 头俯仰 |
+| 12 | 脖子俯仰 |
+| 13 | 头偏航 |
+| 14 | 头侧倾 |
+| 15 | 嘴 |
+
+URDF 里还有一套内部顺序 `actuated_joint_order`（从右髋 yaw 排到嘴）。预览写模型时会把本机 ID 重排过去。滚轮不是独立指令，由踝关节按 `mimic_multiplier` 带出来，只用于显示。
+
+---
+
+## 一次编辑背后调用了什么
+
+### 打开
+
+| 步骤 | 调用 |
+| --- | --- |
+| 把工程加进路径 | `setup_path` |
+| 读关节表、限位、默认角 | `cyberduck.loadCatalog`，`cyberduck.defaultPoseDeg` |
+| 用 URDF 建刚体树 | `cyberduck.buildRigidBodyTree`（内部是 `importrobot`） |
+| 画出当前姿态 | `cyberduck.applyConfig`，再 `show` |
+
+`applyConfig` 做三件事：按关节名写入刚体树，展开左右滚轮，并把 12 号脖子俯仰取反。
+
+### 改一个角度
+
+滑条、滚轮或直接改表格，都只改当前关键帧的度。拖动过程中先记在内存里，约 16 ms 刷新一次预览，松手或停滚后再写回表格。这样不会每个刻度都重画整张表。
+
+预览路径是：
+
+`度 → 弧度 → applyConfig → Robotics System Toolbox 的 show`
+
+### 生成序列
+
+`cyberduck.makeSequence` 按你选的插值（`pchip` / `linear` / `spline`）填过渡帧。  
+`cyberduck.validateSequence` 检查时间是否递增、有没有非法数、关节有没有超限位。  
+通过后 `cyberduck.saveSequence` 写成 `sequences/<名字>.json`。  
+`cyberduck.sequenceFingerprint` 给这套 `t + q` 算指纹，用来确认导出的是同一份数据。
+
+改过关键帧之后，旧的密采样作废，需要重新生成。导入的动作在你改表之前可以直接播放。
+
+### 播放和孪生确认
+
+界面里的 ▶ 直接播当前采样，大约 30 帧每秒更新模型。
+
+「孪生确认」调用 `cyberduck.confirmInTwin`：
+
+- 默认走 `cyberduck.playOnRigidBodyTree`（刚体树动画）
+- 若 `models/CyberDuck_Twin.slx` 已经接好 `cyberduck_q`，`Backend='auto'` 才会走 `cyberduck.playOnSimscape`
+- 模型还没接线时，只打开模型并退回刚体树。接线情况用 `cyberduck.simscapeModelWired` 判断
+
+Simscape 模型由 `cyberduck.importSimscapeModel` 从 URDF 生成，关节驱动由 `cyberduck.wireSimscapeJoints` 说明怎么接。编辑器日常预览不打开 Simulink。
+
+### 导入
+
+| 操作 | 调用 |
+| --- | --- |
+| 导入一帧姿态 | 编辑器自己解析数字。内置机器人按本机 ID 填进当前行 |
+| 导入整段动作 | `cyberduck.loadMotionFile`。CSV 会顺便找同名 `*_deploy.json` 里的关键帧；没有关键帧时按轨迹抽成少量关键帧 |
+| 导入别的 URDF | MATLAB `importrobot`。序列契约变成 `generic`，不再要求 15 个 CyberDuck 关节 |
+
+### 导出和下发
+
+`cyberduck.executeOnRobot`：
+
+1. 用 `cyberduck.toMachineSequence` 保证列序是本机 ID 1–15
+2. `saveSequence` 写 JSON，`cyberduck.writeJointCsv` 写 CSV
+3. `DryRun=false` 且填了端口时，用 `serialport` 发送  
+   握手 `CYBERDUCK_SEQ`，每帧是 `uint32` 毫秒时间加 15 个 `float32` 关节角，结束 `CYBERDUCK_SEQ_END`
+
+`cyberduck.machineToActuated` 和 `cyberduck.reorderJoints` 只在本机顺序和 URDF 顺序之间倒腾，不改变角度数值。脖子取反只发生在 `applyConfig` 里。
+
+### 新建
+
+当前表格如果不是「没改过的一帧默认姿态」，就先 `makeSequence` + `saveSequence` 存到 `sequences/`。内置示例名不会被覆盖，会另存成带时间的文件名。然后表格清空，只留一帧 `defaultPoseDeg`。
 
 ---
 
@@ -12,384 +189,22 @@
 
 | 路径 | 作用 |
 | --- | --- |
-| `robot/CyberDuck_V2.urdf` | 从 MJCF 整理的 URDF，供 `smimport` / `importrobot` |
-| `robot/joint_catalog.json` | 关节名、限位、HOME/STAND、mimic 倍率 |
-| `robot/meshes/*.STL` | 可视化网格 |
-| `+cyberduck/` | MATLAB 包：序列、校验、孪生回放、实机导出 |
-| `apps/CyberDuckMotionEditor.m` | **剪辑式关键帧动作编辑器 GUI** |
-| `sequences/` | 关节位置序列 JSON（孪生与实机共用） |
-| `models/` | Simscape Multibody 孪生 `.slx` 与驱动数据 |
-| `deploy/out/` | 实机部署包（JSON + CSV） |
-
-## 环境
-
-- MATLAB R2022a+ 
-- **Simscape Multibody**（数字孪生动力学）
-- **Robotics System Toolbox**（刚体树实时姿态 / 回放，推荐）
-- 实机串口下发使用 MATLAB `serialport`
-
-## 快速开始
-
-```matlab
-cd('G:\MATLAB合作\CyberDuck_MATLAB')
-setup_path
-CyberDuckMotionEditor   % 打开剪辑式动作编辑器（推荐）
-% 或
-startup_demo            % 命令行：示例 → 预览 → 孪生确认 → 导出
-```
+| `apps/CyberDuckMotionEditor.m` | 编辑器窗口 |
+| `+cyberduck/` | 上面列出的关节、序列、预览、导出函数 |
+| `robot/CyberDuck_V2.urdf` | 刚体树和 Simscape 用的机器人描述 |
+| `robot/joint_catalog.json` | 关节顺序、限位、默认姿态、滚轮倍率 |
+| `robot/meshes/` | 预览用的 STL |
+| `sequences/` | 生成或新建时保存的动作 |
+| `deploy/out/` | 导出的默认目录 |
+| `models/` | Simscape 模型 `CyberDuck_Twin.slx` 和关节驱动数据 |
+| `setup_path.m` | 把工程加入 MATLAB 路径 |
+| `run_editor.m` | 打开编辑器 |
+| `open_twin.m` | 打开 Simscape 模型 |
 
 ---
 
-# 动作编辑使用手册（剪辑式关键帧）
+## 和实机方向有关的约定
 
-编辑器把动作当成**时间线上的关键帧序列**来做，概念对齐剪辑 / 动画软件：
+同一条腿上，仿真和电机的正方向并不完全相同。编辑器表格使用你输入的角度；写进 URDF 刚体树时只对 **12 号脖子俯仰** 取反。
 
-| 剪辑软件概念 | 本编辑器对应 |
-| --- | --- |
-| 关键帧 / 关键姿态 | 表格里的**一行**（时间 `t_s` + 15 路关节角） |
-| 时间线 scrub | 底部**时间轴滑条** |
-| In-between / 过渡帧 | 「**生成序列**」按采样率自动插值填满 |
-| 监视器预览 | 编辑器右侧内嵌「**机器人预览**」 |
-| 播放头预览 | 「**播放**」 |
-| 成片确认 | 「**孪生确认**」（完整动态回放） |
-| 导出成片 | 「**导出/下发实机**」（同一套 `q`） |
-
-```
-关键帧编辑（对照实时模型）
-        ↓
-设置 Δt / 采样率 / 插值方法
-        ↓
-生成序列 = 自动填充过渡帧
-        ↓
-时间轴拖动 / 播放预览
-        ↓
-孪生确认（动态回放）
-        ↓
-导出 / 下发实机
-```
-
-## 1. 打开编辑器
-
-```matlab
-setup_path
-CyberDuckMotionEditor
-```
-
-启动后会：
-
-1. 打开 GUI「CyberDuck 动作关键帧编辑器」
-2. **左侧内嵌「机器人预览」** + 右侧「关键帧序列」（默认 HOME）
-3. 序列表里至少有一行 HOME 姿态
-
-界面布局（产品化单窗口）：
-
-```
-┌──────────────────────────────────────────────────────┐
-│ 顶栏：工程 / 加载 / 生成序列 / 孪生确认 / 导出          │
-├────────────────────────┬─────────────────────────────┤
-│ 三维预览（左）          │ 关键帧表 + 当前关节(°) + 时长   │
-│ 左键点机体（黄箭头保留） │                             │
-│ 右键拖拽旋转 · 缩放锁定  │                             │
-├────────────────────────┴─────────────────────────────┤
-│ 全宽时间轴（剪映式）：色块宽度 = 关键帧时长 · 点击选中     │
-│ 播放 / Δt / Hz / 插值 / 播放头 scrub（铺满整行）        │
-└──────────────────────────────────────────────────────┘
-```
-
-## 2. 对照实时模型编辑动作
-
-核心思路：**改关键帧 = 左侧预览立刻变**；**表格/滑条单位是度(°)**（生成时自动换成 rad）。
-
-### 2.1 预览交互
-
-1. **左键点机体 link** → 保留工具箱黄箭头/包覆检查，并自动选中对应关节滑条  
-2. **右键拖拽** → 旋转视角（缩放已锁定，滚轮无效）  
-3. **调关节(°)** / 改「关键帧时长」→ 预览与底部时间轴同步  
-
-### 2.2 剪映式时长
-
-- 选中关键帧后，右侧 **关键帧时长(秒)** = 到下一关键帧的间隔（末帧为保持时长）  
-- 底部时间轴色块**宽度 ∝ 时长**，点击色块即可选中该帧  
-- 「按Δt重排 / 均匀铺满」可把时间重新铺开  
-
-### 2.3 建议操作节奏
-
-1. 加载示例 `nod_hello`  
-2. 左键点机体选关节，拖滑条按**度**微调  
-3. 设各关键帧时长，看底栏时间轴色块变化  
-4. 生成序列 → 播放 / 孪生确认
-
----
-
-## 3. 关键帧操作（像剪辑软件）
-
-工具条按钮：
-
-| 按钮 | 作用 |
-| --- | --- |
-| **追加关键帧** | 在末尾加一帧，姿态复制末帧，时间 = 末帧 + **Δt** |
-| **在选中后插入** | 在选中帧之后插入；时间取两帧中点（末帧后则 +Δt） |
-| **复制关键帧** | 复制选中帧，插到其后，时间 +Δt，后续帧自动顺延避免时间冲突 |
-| **删除** | 删除选中关键帧（至少保留 1 帧） |
-| **按 Δt 重排时间** | **只改时间、不改姿态**：铺成 `0, Δt, 2Δt, …` |
-
-### 默认 Δt（秒）
-
-- 控件：**默认 Δt(s)**，默认 `0.5`  
-- 影响：追加 / 复制 / 重排时的关键帧间隔  
-- 也可在表格里**手改某一行的 `t_s`**，做出不均匀节奏（例如停顿更长）
-
-> 约束：关键帧时间必须**唯一且严格递增**。插入/复制后若冲突，编辑器会自动把后面的时间顺延。
-
-### 加载示例
-
-下拉选 `home_hold` / `nod_hello` / `lean_forward` → **加载示例**。  
-会载入该动作的**关键帧表**，并带上已生成的过渡序列，可直接拖时间轴 / 播放。
-
----
-
-## 4. 自动填充过渡帧（In-between）
-
-关键帧只是「锚点」。真正下发给孪生/实机的是**密采样关节轨迹**。
-
-点 **生成序列（填过渡帧）** 时调用：
-
-```matlab
-cyberduck.makeSequence(keyframes, ...
-    'SampleRateHz', fs, ...   % GUI：采样率 Hz
-    'Method', method)         % GUI：插值方法
-```
-
-### 4.1 你需要设的两个参数
-
-| 参数 | GUI 控件 | 含义 | 常用值 |
-| --- | --- | --- | --- |
-| **采样率 Hz** | 采样率 Hz | 每秒自动插入多少过渡帧 | `50`（默认，实机友好） |
-| **插值方法** | 插值方法 | 关键帧之间的曲线 | `pchip`（默认，关节角较稳） |
-
-可选插值：
-
-- `pchip`：分段三次，保形，**推荐**做关节角  
-- `linear`：直线过渡，棱角分明  
-- `spline` / `makima`：更平滑，极端姿态时可能过冲，注意限位
-
-### 4.2 过渡帧怎么算（直观理解）
-
-例如关键帧时间：`0, 0.6, 1.1, 1.6, 2.2`，采样率 `50 Hz`：
-
-- 总时长约 `2.2 s`  
-- 生成约 `2.2 × 50 + 1 ≈ 111` 帧  
-- 其中 5 个是关键帧，其余约 **106 个过渡帧**由插值自动填充  
-
-状态栏会显示类似：
-
-```text
-关键帧 5 | 总帧 111（过渡 106）| 2.20s @ 50 Hz
-fingerprint: ...
-```
-
-改过关键帧或参数后，旧序列会失效，需重新点 **生成序列**。
-
-### 4.3 命令行等价写法
-
-```matlab
-cat = cyberduck.loadCatalog;
-order = cat.actuated_joint_order;
-stand = cyberduck.qFromMap(cat.stand_joint_pos, order);
-
-q1 = stand;
-q2 = stand;
-q2(strcmp(order,'neck_pitch_joint')) = -0.55;
-q2(strcmp(order,'head_pitch_joint')) = 0.55;
-
-kf = struct('t', {0, 0.6, 1.2}, 'q', {q1, q2, q1});
-seq = cyberduck.makeSequence(kf, ...
-    'Name', 'my_nod', ...
-    'SampleRateHz', 50, ...
-    'Method', 'pchip');
-cyberduck.saveSequence(seq);   % → sequences/my_nod.json
-```
-
----
-
-## 5. 预览与播放
-
-编辑器提供**两层预览**：单姿态对照 + 时间线动态预览。
-
-### 5.1 单姿态（编辑时）
-
-- 选中关键帧 / 拖「调关节」→ 左侧内嵌预览刷新  
-- 用于**摆姿势**，不消耗过渡帧
-
-### 5.2 时间轴 scrub（看过渡好不好）
-
-1. 先 **生成序列**（或加载已有示例）  
-2. 拖底部**时间轴**  
-3. 左侧预览显示该时刻的**插值姿态**（关键帧或过渡）
-
-未生成序列时，拖时间轴也会按当前关键帧即时插值。
-
-**跳到关键帧**：点时间轴上的色块即选中该关键帧，播放头同步跳到它的时间。
-
-### 5.3 播放预览
-
-| 控件 | 作用 |
-| --- | --- |
-| **播放** | 从当前时间起在左侧预览播放 |
-| **停止** | 中断播放 |
-| **速度** | `0.25× ~ 3×` |
-
-若尚未生成序列，点播放会先自动「生成序列」再播。
-
-### 5.4 孪生确认（正式动态回放）
-
-**孪生确认** = 用与实机相同的 `q` 做完整动画确认（不改写数据）：
-
-- GUI：绿色 **孪生确认**（走刚体树动画窗口）  
-- 命令行：
-
-```matlab
-cyberduck.confirmInTwin('sequences/nod_hello.json', 'Backend', 'rbt', 'PlaybackSpeed', 1.0)
-% Backend: 'rbt' | 'simscape' | 'auto'
-```
-
-有 `models/CyberDuck_Twin.slx`、且模型**已经接入 `cyberduck_q` 驱动**时，`auto` 才优先 Simscape；未接线的模型只会被打开而不产生动画，此时自动退回刚体树确认（也可用 `Backend` 强制）。
-
-### 5.5 预览层级怎么选
-
-| 目的 | 用什么 |
-| --- | --- |
-| 摆某个姿势对不对 | 选中关键帧 + 左侧预览 / 调关节 |
-| 过渡顺不顺、会不会穿模 | 时间轴拖动 / 播放 |
-| 定稿、准备上实机 | 孪生确认 |
-
----
-
-## 6. 推荐完整流程（从零做一段点头）
-
-1. `CyberDuckMotionEditor`  
-2. 加载 `nod_hello` 学习结构，或从 HOME 自己搭  
-3. **追加关键帧** 若干，用滑条对照实时模型摆头 / 张嘴  
-4. 设 **Δt**；需要均匀节奏就点 **按 Δt 重排时间**  
-5. 设 **采样率 50**、插值 **pchip**  
-6. **生成序列（填过渡帧）** → 看状态栏帧数与 fingerprint  
-7. 拖时间轴检查过渡；不行就改关键帧再生成  
-8. **▶ 播放预览**（可降到 `0.5×`）  
-9. **孪生确认**  
-10. 勾选 **仅导出 (DryRun)** → **导出**（只写部署包）；真机时先在右下角填 **端口**（如 `COM3`），再取消勾选后导出  
-
----
-
-## 7. 关节契约（与实机一致）
-
-主动 15 路（`actuated_joint_order`）：
-
-1. 右腿：`r_hip_yaw/roll/pitch`, `r_calf`, `r_ankle`  
-2. 左腿：`l_hip_yaw/roll/pitch`, `l_calf`, `l_ankle`  
-3. 头颈：`neck_pitch`, `head_pitch`, `head_yaw`, `head_roll`, `mouth`  
-
-滚轮为 mimic：`q_roller = 1.210526 * q_ankle`，仅孪生可视化展开，**不下发独立指令**。
-
-姿势模式：踝按位置写入序列；滑行模式可另附 `ankle_vel`（rad/s）。
-
----
-
-## 8. 确认 → 执行（命令行）
-
-```matlab
-cyberduck.confirmInTwin('sequences/nod_hello.json')
-fp = cyberduck.sequenceFingerprint(cyberduck.loadSequence('sequences/nod_hello.json'))
-
-cyberduck.executeOnRobot('sequences/nod_hello.json', ...
-    'RequireFingerprint', fp, 'DryRun', true)
-% cyberduck.executeOnRobot(..., 'Port','COM3', 'DryRun', false)
-```
-
-部署包：`deploy/out/<name>_joints.csv`，列 = `t_s` + 15 关节 rad。
-
-### 串口帧（可选）
-
-当 `DryRun=false` 且指定 `Port`：
-
-1. 文本握手：`CYBERDUCK_SEQ <fingerprint> <N> <15>`  
-2. 每帧：`uint32 t_ms` + `float32 q[15]`（小端）  
-3. 结束：`CYBERDUCK_SEQ_END`  
-
-协议不同时只改 `+cyberduck/executeOnRobot.m` 发送层；**序列文件本身不变**。
-
----
-
-## 9. Simscape Multibody 孪生
-
-```matlab
-cyberduck.importSimscapeModel   % 生成 models/CyberDuck_Twin.slx
-```
-
-GUI 里没有该按钮，用命令行 `open_twin` 打开模型；STL 路径错乱时先跑 `cyberduck.fixGeometryPaths`。
-首次导入后，把各 Revolute Joint 位置目标接到工作区 `cyberduck_q`（或 `models/cyberduck_joint_drive.mat`）。接线一次后，`confirmInTwin` 在 `auto` 下可走 Simscape。
-
----
-
-## 10. 常见问题
-
-**Q: 改了关键帧，时间轴还是旧动作？**  
-A: 改关键帧会使已生成序列失效。重新点 **生成序列**。
-
-**Q: 只有 1 个关键帧不能生成？**  
-A: 过渡需要至少 2 个关键帧。先追加/复制一帧。
-
-**Q: 过渡太快或太慢？**  
-A: 改关键帧的 `t_s`，或改 **Δt** 后 **按 Δt 重排时间**；采样率只影响平滑密度，不改变总时长。
-
-**Q: 插值后关节超限位？**  
-A: 换 `pchip`/`linear`，或把中间关键帧补密一点约束轨迹；生成时 `validateSequence` 会报错拦截。
-
-**Q: 预览怎么旋转？会不会缩放？**  
-A: **右键拖拽**旋转；滚轮缩放已锁定，视角大小固定。  
-
-**Q: 点机体上那根黄箭头是什么？为什么会有残留？**  
-A: 它是**当前选中关节的旋转轴指示**（沿该 link 的 Z 轴画），不是工具箱的 link 检查。正常情况画面上**永远只有一根**；旧版本切换关节时旧箭头没被清掉、会越积越多，现已修复（按 Tag 整条坐标轴清场）。若仍看到多根，点「刷新预览」重画即可。  
-
-**Q: 表格是角度还是弧度？**  
-A: 编辑器里是**度(°)**；点「生成序列」时会自动换成 rad 写入 JSON/下发（契约不变）。  
-
-**Q: 怎么改某一段动作快慢？**  
-A: 选中关键帧，改右侧「关键帧时长」；底部时间轴色块会跟着变宽/变窄。
-
----
-
-## 11. 修复记录
-
-| 问题 | 现在 |
-| --- | --- |
-| 切换关节后**黄箭头残留**、越积越多 | 箭头改为按 `Tag='selArrow'` 整条坐标轴清场，画面上恒为一根；黄箭头语义改为"当前选中关节的旋转轴" |
-| 拖滑条时每帧重建 15 个关节点 | 只补缺失的 marker，已在的沿用（拖动更跟手） |
-| README 有「复制关键帧」但代码没有 | 左下新增 **复制** 按钮：复制选中帧插到其后、时间 +Δt、后续帧顺延 |
-| GUI 只能导出、无法真下发 | 右下新增 **端口** 与 **仅导出 (DryRun)**；取消勾选并填 `COM3` 即走串口下发 |
-| 加载示例后「生成序列」会静默覆盖示例文件 | 首次覆盖内置示例时询问一次（可另存为 `edited_motion`），本次会话内记住选择 |
-| `Backend='auto'` 选中未接线的 Simscape 模型 → 模型打开但不动 | 新增 `cyberduck.simscapeModelWired` 探测：未接线自动退回刚体树并给出提示 |
-| 拖末帧时长会悄悄改掉 Δt 却不回显 | 同步刷新 Δt 输入框 |
-| 只能编辑内置 CyberDuck 的 15 个关节 | 顶部左侧新增 **导入URDF** / **内置**，可整体切换到任意 URDF（见下节） |
-
----
-
-## 12. 导入其它机器人的 URDF（实验特性）
-
-顶部左侧 **导入URDF** → 选一个 `.urdf` → 编辑器整体切换：
-
-- 关节表列、关节下拉、滑条限位、三维预览、可点击关节点/黄箭头，全部按新机器人重建；
-- 每个关节照旧用**度**调节，后续流程与 CyberDuck 完全一致：摆姿态 → 生成序列 → 孪生确认 → 导出；
-- 序列存为 `sequences/edited_motion.json`（不会占用内置示例名）；
-- 点 **内置** 可随时回到 CyberDuck 的 15 关节表。
-
-**规则与限制**
-
-| 项 | 行为 |
-| --- | --- |
-| 关节类型 | 只识别 `revolute` / `continuous`；`fixed` 忽略、`prismatic` 跳过（角度控件按度工作） |
-| 关节限位 | 取自 URDF `<limit>`；无穷限位退化为 ±180° |
-| mimic | 不展开：滚轮/耦合关节保持 0（CyberDuck 的 mimic 只在"内置"模式下生效） |
-| 序列契约 | `contract_kind = "generic"`，只做结构校验，限位随序列自带（`limits_rad`） |
-| 孪生确认 | 走刚体树动画（`Backend='rbt'` + `Robot` 传入导入的刚体树）；不接 Simscape 模型 |
-| 实机下发 | 帧格式仍是 CyberDuck 协议（`uint32 t_ms` + `float32 q[n]`），换机器人需固件侧配合 |
-| 命令行等价 | `cyberduck.makeSequence(kf,'JointOrder',o,'Limits',lim)` → `confirmInTwin(seq,'Robot',rbt)` → `executeOnRobot(seq)` |
+左右腿在模型里的关系是：髋 pitch、膝、踝左右同号；髋 roll、髋 yaw 左右相反。点「左右对称」时按这个关系填对侧，不是 15 个数全部取反。

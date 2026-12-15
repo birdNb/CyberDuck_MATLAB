@@ -177,16 +177,19 @@ uicontrol(pTl,'Style','text','String','Δt', ...
     'BackgroundColor',C.panel,'ForegroundColor',C.muted,'FontSize',8);
 edtDt = uicontrol(pTl,'Style','edit','String','0.50', ...
     'Units','normalized','Position',[0.055 0.72 0.08 0.22], ...
-    'BackgroundColor',C.panel2,'ForegroundColor',C.text);
+    'BackgroundColor',C.panel2,'ForegroundColor',C.text, ...
+    'Enable','inactive');
+edtDt.TooltipString = '每个关键帧固定 0.5 秒';
 uicontrol(pTl,'Style','text','String','Hz', ...
     'Units','normalized','Position',[0.145 0.70 0.04 0.24], ...
     'BackgroundColor',C.panel,'ForegroundColor',C.muted,'FontSize',8);
 edtFs = uicontrol(pTl,'Style','edit','String','50', ...
     'Units','normalized','Position',[0.185 0.72 0.07 0.22], ...
     'BackgroundColor',C.panel2,'ForegroundColor',C.text);
-ddMethod = uicontrol(pTl,'Style','popupmenu','String',{'pchip','linear','spline'}, ...
+ddMethod = uicontrol(pTl,'Style','popupmenu','String',{'linear','pchip','spline'}, ...
     'Units','normalized','Position',[0.265 0.70 0.12 0.26], ...
     'BackgroundColor',C.panel2,'ForegroundColor',C.text,'Value',1);
+ddMethod.TooltipString = '生成序列固定为均匀线性插值，每段 25 帧';
 btnPlay = mkBtn(pTl,'▶',[0.40 0.68 0.07 0.28],C.good,@onPlay);
 mkBtn(pTl,'停',[0.48 0.68 0.07 0.28],C.panel2,@onStop);
 mkBtn(pTl,'重排',[0.56 0.68 0.09 0.28],C.panel2,@onRespace);
@@ -417,6 +420,7 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
             fig.WindowScrollWheelFcn = @onScrollWheel;
         end
         drawnow limitrate nocallbacks
+        unclipPreview();
         ok = true;
     end
 
@@ -430,26 +434,48 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
     end
 
     function captureViewLock()
-        % 只在首次（或点「刷新预览」）量一次大小，之后滚轮/重绘都不得改它
+        % 只在首次（或点「刷新预览」）量一次大小。头顶多留一截，避免头被坐标盒切掉。
         try, axis(ax, 'tight'); catch, end
         try, daspect(ax, [1 1 1]); catch, end
         try, axis(ax, 'vis3d'); catch, end
         lim = axis(ax);
+        span = 0.4;
         if numel(lim) >= 6 && all(isfinite(lim))
             span = max(lim(2:2:6) - lim(1:2:6));
-            pad = 0.08 * max(span, 0.05);
+            pad = 0.14 * max(span, 0.05);
+            headroom = 0.42 * max(span, 0.05);
             S.axLim = lim + [-pad pad -pad pad -pad pad];
+            S.axLim(6) = S.axLim(6) + headroom;
         else
-            S.axLim = [-0.4 0.4 -0.4 0.4 -0.1 0.6];
+            S.axLim = [-0.45 0.45 -0.45 0.45 -0.15 0.85];
         end
         try, axis(ax, S.axLim); catch, end
         try, axis(ax, 'vis3d'); catch, end
-        try, S.camva = camva(ax); catch, S.camva = 12; end
-        if ~isfinite(S.camva) || S.camva < 2 || S.camva > 40
-            S.camva = 12;
+        try
+            ct = camtarget(ax);
+            ct(3) = ct(3) + 0.06 * max(span, 0.05);
+            camtarget(ax, ct);
+            S.camTarget = ct;
+        catch
         end
+        try, S.camva = camva(ax); catch, S.camva = 14; end
+        if ~isfinite(S.camva) || S.camva < 2
+            S.camva = 14;
+        end
+        S.camva = min(40, S.camva * 1.12);
+        try, camva(ax, S.camva); catch, end
         S.viewLockReady = true;
         S.userCam = true;
+        unclipPreview();
+    end
+
+    function unclipPreview()
+        % 网格不要被坐标轴盒子切出平面
+        try, set(ax, 'Clipping', 'off'); catch, end
+        try
+            set(findall(ax, 'Type', 'patch'), 'Clipping', 'off');
+        catch
+        end
     end
 
     function enforceViewLock()
@@ -471,6 +497,10 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         catch
         end
         try, zoom(ax, 'off'); catch, end
+        unclipPreview();
+        if ~isempty(S.camTarget)
+            try, camtarget(ax, S.camTarget); catch, end
+        end
     end
 
     function cam = grabCamera()
@@ -1344,19 +1374,8 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
                         set(S.tlPlayhead,'XData',[t t]);
                     end
                 case 'edgeR'
-                    if S.tlDragIdx < 1, return; end
-                    data = S.tlDragData;
-                    row = S.tlDragIdx;
-                    if row < size(data,1)
-                        % 新时长 = 指针时间 - 当前帧起点
-                        dur = max(0.02, t - data(row,1));
-                        data2 = applyDurationToRow(data, row, dur);
-                    else
-                        dur = max(0.02, t - data(row,1));
-                        data2 = data; S.defaultDt = dur;
-                        % 末帧时长即"默认 Δt"，同步到输入框，否则界面与实际不一致
-                        edtDt.String = sprintf('%.2f', S.defaultDt);
-                    end
+                    % 关键帧时长固定 0.5 秒，拖右缘不改时间
+                    return;
                     S.updating = true; tbl.Data = data2; S.updating = false;
                     S.seq = [];
                     S.selectedRow = row;
@@ -1411,11 +1430,11 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
 
     function onMouseUp(~,~)
         if ~isempty(S.tlDrag)
-            was = S.tlDrag; idx = S.tlDragIdx;
+            was = S.tlDrag;
             S.tlDrag=''; S.tlDragIdx=0;
             if strcmp(was,'edgeR')
                 redrawTimeline(); updateDurationField(); updateTimelineLimits();
-                setStatus(sprintf('已调整 KF#%d 时长', idx));
+                setStatus('每个关键帧固定 0.50 秒');
             end
         end
         wasJoint = S.jointDragging;
@@ -2274,42 +2293,42 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         updateDurationField();
     end
 
+    function data = lockKeyframeTimes(data)
+        % 每个关键帧固定 0.5 秒
+        S.defaultDt = 0.5;
+        edtDt.String = '0.50';
+        data(:,1) = (0:size(data,1)-1).' * 0.5;
+    end
+
     function onDurationEdit(~,~)
-        dur=editNum(edtDur,0.5);
-        data=applyDurationToRow(tableDataDeg(),S.selectedRow,dur);
+        data = lockKeyframeTimes(tableDataDeg());
         setTableDeg(data); showRow(S.selectedRow);
-        setStatus(sprintf('KF#%d 时长=%.2fs',S.selectedRow,dur));
+        edtDur.String = '0.50';
+        setStatus('每个关键帧固定 0.50 秒');
     end
 
     function onAddKf(~,~)
-        data=tableDataDeg(); dt=editNum(edtDt,0.5); S.defaultDt=dt;
-        last=data(end,:); last(1)=last(1)+dt;
-        setTableDeg([data; last]); showRow(size(tbl.Data,1));
+        data=tableDataDeg();
+        last=data(end,:);
+        data = lockKeyframeTimes([data; last]);
+        setTableDeg(data); showRow(size(data,1));
     end
 
     function onInsertKf(~,~)
         data=tableDataDeg(); row=max(1,min(S.selectedRow,size(data,1)));
-        dt=editNum(edtDt,0.5); newRow=data(row,:);
-        if row<size(data,1), newRow(1)=(data(row,1)+data(row+1,1))/2;
-        else, newRow(1)=data(row,1)+dt; end
+        newRow=data(row,:);
         data=[data(1:row,:); newRow; data(row+1:end,:)];
-        for i=2:size(data,1)
-            if data(i,1)<=data(i-1,1), data(i,1)=data(i-1,1)+max(dt,0.02); end
-        end
+        data=lockKeyframeTimes(data);
         setTableDeg(data); showRow(row+1);
     end
 
     function onCopyKf(~,~)
-        % 复制选中关键帧，插到它后面：时间 +Δt，后续帧顺延，保证时间严格递增
         data=tableDataDeg(); row=max(1,min(S.selectedRow,size(data,1)));
-        dt=editNum(edtDt,0.5); S.defaultDt=dt;
-        newRow=data(row,:); newRow(1)=data(row,1)+dt;
+        newRow=data(row,:);
         data=[data(1:row,:); newRow; data(row+1:end,:)];
-        for i=2:size(data,1)
-            if data(i,1)<=data(i-1,1), data(i,1)=data(i-1,1)+max(dt,0.02); end
-        end
+        data=lockKeyframeTimes(data);
         setTableDeg(data); showRow(row+1);
-        setStatus(sprintf('已复制 KF#%d → KF#%d（+%.2fs）',row,row+1,dt));
+        setStatus(sprintf('已复制 KF#%d → KF#%d（+0.50s）',row,row+1));
     end
 
     function onDelKf(~,~)
@@ -2320,10 +2339,9 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
     end
 
     function onRespace(~,~)
-        data=tableDataDeg(); dt=editNum(edtDt,0.5); S.defaultDt=dt;
-        data(:,1)=(0:size(data,1)-1).'*dt;
+        data=lockKeyframeTimes(tableDataDeg());
         setTableDeg(data); showRow(S.selectedRow);
-        setStatus(sprintf('已按 Δt=%.2fs 重排',dt));
+        setStatus('已按每帧 0.50s 排开');
     end
 
     function onPlay(~,~)
@@ -2357,7 +2375,9 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
     end
 
     function onBuild(~,~)
-        data=tableDataDeg(); n=size(data,1);
+        data=lockKeyframeTimes(tableDataDeg());
+        setTableDeg(data);
+        n=size(data,1);
         if n<2, errordlg('至少 2 个关键帧','提示'); return; end
         kf=struct('t',cell(1,n),'q',cell(1,n));
         for i=1:n, kf(i).t=data(i,1); kf(i).q=deg2rad(data(i,2:end)); end
@@ -2365,23 +2385,22 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         if ddPreset.Value>1, name=presets{ddPreset.Value}; end
         if S.imported, name='edited_motion'; end   % 导入机器人的动作不占用示例文件名
         name=guardPresetOverwrite(name);   % 别让一次"生成序列"就把内置示例覆盖掉
-        methods=get(ddMethod,'String');
         try
             if S.imported
-                % 通用契约：按导入机器人的关节名单与限位生成
                 S.seq=cyberduck.makeSequence(kf,'Name',name, ...
-                    'SampleRateHz',editNum(edtFs,50),'Method',methods{ddMethod.Value}, ...
+                    'FramesPerSpan',25,'Method','linear', ...
                     'JointOrder',order,'Limits',limitsRad,'RobotName',S.robotName);
             else
-                % 本机 ID 1–15 顺序（与表格列一致）
                 S.seq=cyberduck.makeSequence(kf,'Name',name, ...
-                    'SampleRateHz',editNum(edtFs,50),'Method',methods{ddMethod.Value}, ...
+                    'FramesPerSpan',25,'Method','linear', ...
                     'JointOrder',order,'RobotName','CyberDuck_V2');
             end
             out=cyberduck.saveSequence(S.seq);
             S.fingerprint=cyberduck.sequenceFingerprint(S.seq);
+            edtFs.String = sprintf('%.0f', S.seq.sample_rate_hz);
             updateTimelineLimits();
-            setStatus(sprintf('已保存 %s：%d关键帧→%d帧',out,n,numel(S.seq.t)));
+            setStatus(sprintf('已保存 %s：%d 个关键帧 × 0.5s，每段均匀 25 帧，共 %d 帧', ...
+                out, n, numel(S.seq.t)));
         catch ME
             setStatus(['生成失败: ' ME.message]); errordlg(ME.message,'校验失败');
         end
@@ -2550,24 +2569,23 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
 
         function onPickPoseFile(~,~)
             [f, p] = uigetfile( ...
-                {'*.txt;*.csv;*.json','姿态文件 (*.txt,*.csv,*.json)';'*.*','所有文件'}, ...
+                {'*.csv;*.json;*.txt','动作或姿态文件';'*.*','所有文件'}, ...
                 '选择关节角度文件');
             if isequal(f, 0), return; end
-            raw = fileread(fullfile(p, f));
-            if endsWith(lower(f), '.json')
+            path = fullfile(p, f);
+            if endsWith(lower(f), '.csv') || endsWith(lower(f), '.json')
                 try
-                    js = jsondecode(raw);
-                    if isnumeric(js)
-                        raw = sprintf('%.10g ', js(:));
-                    elseif isstruct(js) && isfield(js,'q')
-                        raw = sprintf('%.10g ', js.q(:)');
-                    elseif isstruct(js) && isfield(js,'angles')
-                        raw = sprintf('%.10g ', js.angles(:)');
-                    end
-                catch
+                    seq = cyberduck.loadMotionFile(path);
+                    applySequenceToEditor(seq);
+                    setStatus(sprintf('已导入 %s：%d 帧，可直接 ▶ 播放', ...
+                        seq.name, numel(seq.t)));
+                    close(dFig);
+                catch ME
+                    errordlg(ME.message, '导入动作失败');
                 end
+                return;
             end
-            edtPose.String = strtrim(raw);
+            edtPose.String = strtrim(fileread(path));
         end
 
         function onApplyPoseDlg(~,~)
@@ -2580,10 +2598,16 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
             end
             asDeg = get(chkDeg,'Value') == 1;
             try
-                applyImportedPose(vals(:)', asDeg);
+                if numel(vals) > 15
+                    seq = cyberduck.sequenceFromSamples(vals, asDeg);
+                    applySequenceToEditor(seq);
+                    setStatus(sprintf('已导入 %d 帧动作，可直接 ▶ 播放', numel(seq.t)));
+                else
+                    applyImportedPose(vals(:)', asDeg);
+                end
                 close(dFig);
             catch ME
-                errordlg(ME.message, '导入姿态失败');
+                errordlg(ME.message, '导入失败');
             end
         end
     end

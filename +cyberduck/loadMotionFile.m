@@ -1,25 +1,47 @@
-function seq = loadMotionFile(filePath)
+function seq = loadMotionFile(filePathOrSeq)
 %LOADMOTIONFILE 读回已导出的动作，供编辑器播放和改关键帧。
 %
 % 支持：
 %   *_joints.csv      本机 ID 列序（可带同名 *_deploy.json 里的关键帧）
 %   *_deploy.json     部署 JSON
 %   sequences/*.json  工程内序列
+%   struct            已有 t / q（本机 ID 顺序，弧度）
 
-filePath = char(filePath);
-[folder, base, ext] = fileparts(filePath);
-ext = lower(ext);
-
-if strcmp(ext, '.csv')
-    seq = loadJointCsv(filePath);
-    side = fullfile(folder, [stripSuffix(base) '_deploy.json']);
-    if isfile(side)
-        seq = attachKeyframes(seq, side);
+if isstruct(filePathOrSeq)
+    seq = filePathOrSeq;
+    if ~isfield(seq, 'joint_order') || isempty(seq.joint_order)
+        seq.joint_order = cyberduck.loadCatalog().machine_joint_order;
     end
-elseif strcmp(ext, '.json')
-    seq = cyberduck.loadSequence(filePath);
+    if ~isfield(seq, 'name') || isempty(seq.name)
+        seq.name = 'imported_motion';
+    end
+    if ~isfield(seq, 'robot') || isempty(seq.robot)
+        seq.robot = 'CyberDuck_V2';
+    end
+    seq.mode = 'pose';
+    seq.unit = 'rad';
+    seq.contract_kind = 'cyberduck';
+    seq.joint_order_scheme = 'machine_id';
+    seq.t = seq.t(:);
+    if size(seq.q, 1) ~= numel(seq.t) && size(seq.q, 2) == numel(seq.t)
+        seq.q = seq.q.';
+    end
 else
-    error('cyberduck:loadMotionFile', '只支持 .csv / .json，当前是 %s', ext);
+    filePath = char(filePathOrSeq);
+    [folder, base, ext] = fileparts(filePath);
+    ext = lower(ext);
+
+    if strcmp(ext, '.csv')
+        seq = loadJointCsv(filePath);
+        side = fullfile(folder, [stripSuffix(base) '_deploy.json']);
+        if isfile(side)
+            seq = attachKeyframes(seq, side);
+        end
+    elseif strcmp(ext, '.json')
+        seq = cyberduck.loadSequence(filePath);
+    else
+        error('cyberduck:loadMotionFile', '只支持 .csv / .json，当前是 %s', ext);
+    end
 end
 
 seq = alignMachineOrder(seq);
