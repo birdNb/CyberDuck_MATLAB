@@ -130,8 +130,8 @@
     "l_hip_pitch_joint": 97.39,
     "l_hip_roll_joint": -7.50,
     "l_hip_yaw_joint": -2.85,
-    "head_pitch_joint": 25.0,
-    "neck_pitch_joint": -12.0,
+    "head_pitch_joint": 87.16,
+    "neck_pitch_joint": 83.16,
     "head_yaw_joint": 0.0,
     "head_roll_joint": 0.0,
     "mouth_joint": 0.0

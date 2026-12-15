@@ -44,6 +44,11 @@ if isempty(cfgTemplate) || ~strcmp(robotKey, key)
 end
 
 qAct = qActuated(:).';
+% 12 号脖子俯仰：仿真轴与电机相反，预览取反；表格和导出仍用电机角
+iNeck = find(strcmp(actuated, 'neck_pitch_joint'), 1);
+if ~isempty(iNeck)
+    qAct(iNeck) = -qAct(iNeck);
+end
 qAll = zeros(1, numel(orderAll));
 qAll(idxInAll) = qAct;
 
@@ -77,6 +82,10 @@ function cfg = applyConfigGeneric(robot, q, jointOrder)
 
 order = cellstr(string(jointOrder(:)'));
 qRow = q(:).';
+kNeck = find(strcmp(order, 'neck_pitch_joint'), 1);
+if ~isempty(kNeck) && kNeck <= numel(qRow)
+    qRow(kNeck) = -qRow(kNeck);
+end
 cfg = homeConfiguration(robot);
 if ~isstruct(cfg)
     error('cyberduck:applyConfig', ...
