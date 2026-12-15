@@ -10,8 +10,8 @@ cat = cyberduck.loadCatalog();
 % 表格 / 下拉 / 序列：本机 ID 1–15（machine_joint_order）
 order = cat.machine_joint_order;
 nJ = numel(order);
-homeRad = cyberduck.qFromMap(cat.home_joint_pos, order);
-homeDeg = rad2deg(homeRad);
+homeDeg = cyberduck.defaultPoseDeg(order);
+homeRad = deg2rad(homeDeg);
 limitsRad = cat.limits_rad;    % 关节限位（rad）；导入 URDF 时整体替换
 shortNames = idJointNames(order, cat.machine_joint_labels);
 
@@ -76,17 +76,19 @@ hImport = mkBtn(pTop,'导入URDF',[0.145 0.18 0.09 0.64],C.accent,@onImportUrdf)
 hImport.TooltipString = '选择一个 .urdf 文件：关节表 / 滑条 / 预览按该机器人整体重建';
 hBuiltin = mkBtn(pTop,'内置',[0.24 0.18 0.055 0.64],C.panel2,@onResetBuiltin);
 hBuiltin.TooltipString = '回到内置 CyberDuck（本机 ID 1–15 关节表）';
-mkBtn(pTop,'刷新预览',[0.30 0.18 0.075 0.64],C.panel2,@onForceRedraw);
-hImpPose = mkBtn(pTop,'导入姿态',[0.38 0.18 0.07 0.64],C.warn,@onImportPose);
-hImpPose.TooltipString = '按本机 ID 1–15 粘贴/读入角度，映射到预览（缺嘴则保持原值）';
+mkBtn(pTop,'刷新预览',[0.298 0.18 0.062 0.64],C.panel2,@onForceRedraw);
+hImpPose = mkBtn(pTop,'导入姿态',[0.363 0.18 0.062 0.64],C.warn,@onImportPose);
+hImpPose.TooltipString = '按本机 ID 1–15 粘贴/读入单帧角度';
 ddPreset = uicontrol(pTop,'Style','popupmenu', ...
     'String',{'(当前工程)','home_hold','nod_hello','lean_forward'}, ...
-    'Units','normalized','Position',[0.455 0.22 0.11 0.56], ...
+    'Units','normalized','Position',[0.428 0.22 0.088 0.56], ...
     'BackgroundColor',C.panel2,'ForegroundColor',C.text);
-mkBtn(pTop,'加载',[0.57 0.18 0.05 0.64],C.panel2,@onLoadPreset);
-mkBtn(pTop,'生成序列',[0.625 0.18 0.08 0.64],C.accent,@onBuild);
-mkBtn(pTop,'孪生确认',[0.71 0.18 0.08 0.64],C.good,@onConfirm);
-hExport = mkBtn(pTop,'导出',[0.795 0.18 0.07 0.64],C.warn,@onExecute);
+hImpSeq = mkBtn(pTop,'导入动作',[0.520 0.18 0.072 0.64],C.warn,@onImportSequence);
+hImpSeq.TooltipString = '导入已导出的 *_joints.csv 或 *_deploy.json，可直接播放并编辑关键帧';
+mkBtn(pTop,'加载',[0.596 0.18 0.042 0.64],C.panel2,@onLoadPreset);
+mkBtn(pTop,'生成序列',[0.642 0.18 0.070 0.64],C.accent,@onBuild);
+mkBtn(pTop,'孪生确认',[0.716 0.18 0.070 0.64],C.good,@onConfirm);
+hExport = mkBtn(pTop,'导出',[0.790 0.18 0.068 0.64],C.warn,@onExecute);
 hExport.TooltipString = '导出前会提示命名规则，并用资源管理器选择目录与文件名（写出 *_joints.csv / *_deploy.json）';
 
 %% 左上：预览
@@ -129,10 +131,11 @@ chkSym = uicontrol(pJoint,'Style','togglebutton','String','左右对称', ...
     'Value',0,'Units','normalized','Position',[0.59 0.56 0.13 0.36], ...
     'BackgroundColor',C.panel2,'ForegroundColor',C.text,'FontSize',9, ...
     'FontWeight','bold','Callback',@onSymmetryToggle);
-chkSym.TooltipString = ['按下后，改一条腿时对侧同步：', ...
-    '髋 yaw / 髋 roll 取相反角度，髋 pitch、膝、踝取相同角度'];
-hHome = mkBtn(pJoint,'回零',[0.735 0.56 0.24 0.36],C.accent,@onHomePose);
-hHome.TooltipString = '当前关键帧所有关节回到 HOME 姿态';
+chkSym.TooltipString = '按下后改一条腿，对侧髋 pitch、膝、踝同号，roll / yaw 取反';
+hHome = mkBtn(pJoint,'回零',[0.735 0.56 0.12 0.36],C.accent,@onHomePose);
+hHome.TooltipString = '当前关键帧回到轮行收缩默认姿态';
+hNew = mkBtn(pJoint,'新建',[0.865 0.56 0.12 0.36],C.good,@onNewMotion);
+hNew.TooltipString = '保存当前序列，清空时间轴，新建一帧默认姿态';
 
 uicontrol(pJoint,'Style','text','String','时长', ...
     'Units','normalized','Position',[0.012 0.14 0.05 0.26], ...
@@ -2019,8 +2022,7 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
     end
 
     function [jm, sgn] = mirrorJointSign(j)
-        % 左右关节轴在 URDF 里同向。镜像到对侧时：
-        % 绕 X（roll）和绕 Z（yaw）取反，绕 Y（pitch / 膝 / 踝）同号。
+        % 模型左右轴：髋 pitch、膝、踝同向；roll 与 yaw 相反。
         jm = []; sgn = 1;
         if isempty(j) || j<1 || j>nJ, return; end
         name = order{j};
@@ -2033,7 +2035,6 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         end
         jm = find(strcmp(order, other), 1);
         if isempty(jm), return; end
-        % roller 名字里也有 roll，但是绕 Y 的轮子，和踝一样同号
         if contains(name,'yaw') || contains(name,'hip_roll')
             sgn = -1;
         end
@@ -2059,24 +2060,90 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         end
     end
 
-    function onHomePose(~,~)
+    function qDeg = clampedDefaultDeg()
         if S.imported
-            q0 = zeros(1, nJ);
-        else
-            q0 = cyberduck.qFromMap(cyberduck.loadCatalog().home_joint_pos, order);
+            qDeg = zeros(1, nJ);
+            return;
         end
-        data = tableDataDeg();
-        row = max(1, min(S.selectedRow, size(data, 1)));
-        qDeg = rad2deg(q0(:).');
+        qDeg = cyberduck.defaultPoseDeg(order);
         for j = 1:nJ
             lim = jointLimDeg(j);
             qDeg(j) = min(max(qDeg(j), lim(1)), lim(2));
         end
-        data(row, 2:end) = qDeg;
+    end
+
+    function onHomePose(~,~)
+        data = tableDataDeg();
+        row = max(1, min(S.selectedRow, size(data, 1)));
+        data(row, 2:end) = clampedDefaultDeg();
         setTableDeg(data);
         S.previewReady = false;
         showRow(row);
-        setStatus(sprintf('KF#%d 已回零（HOME）', row));
+        setStatus(sprintf('KF#%d 已回到轮行收缩默认姿态', row));
+    end
+
+    function onNewMotion(~,~)
+        saved = '';
+        try
+            saved = saveCurrentWork();
+        catch ME
+            setStatus(['保存当前动作失败: ' ME.message]);
+            errordlg(ME.message, '新建动作');
+            return;
+        end
+        setTableDeg([0, clampedDefaultDeg()]);
+        S.seq = [];
+        S.fingerprint = '';
+        S.selectedRow = 1;
+        S.previewReady = false;
+        showRow(1);
+        if isempty(saved)
+            setStatus('已新建动作：默认姿态，序列已清空');
+        else
+            setStatus(['已保存并清空。新动作从默认姿态开始 → ' saved]);
+        end
+    end
+
+    function pathOut = saveCurrentWork()
+        % 当前已是「单帧默认姿态」且没有生成序列时，不重复存盘
+        pathOut = '';
+        data = tableDataDeg();
+        if isempty(data)
+            return;
+        end
+        q0 = clampedDefaultDeg();
+        untouched = isempty(S.seq) && size(data, 1) == 1 && ...
+            max(abs(data(1, 2:end) - q0)) < 0.05;
+        if untouched
+            return;
+        end
+        if ~isempty(S.seq)
+            seq = S.seq;
+        else
+            n = size(data, 1);
+            kf = struct('t', cell(1, n), 'q', cell(1, n));
+            for i = 1:n
+                kf(i).t = data(i, 1);
+                kf(i).q = deg2rad(data(i, 2:end));
+            end
+            seq = cyberduck.makeSequence(kf, 'Name', 'edited_motion', ...
+                'SampleRateHz', editNum(edtFs, 50), 'Method', 'pchip', ...
+                'JointOrder', order, 'RobotName', 'CyberDuck_V2');
+        end
+        name = 'edited_motion';
+        if isfield(seq, 'name') && ~isempty(seq.name)
+            name = char(seq.name);
+        end
+        demos = {'home_hold', 'nod_hello', 'lean_forward'};
+        seqDir = fullfile(cyberduck.projectRoot(), 'sequences');
+        if ~isfolder(seqDir), mkdir(seqDir); end
+        dest = fullfile(seqDir, [name '.json']);
+        if any(strcmp(name, demos)) || isfile(dest)
+            name = ['motion_' datestr(now, 'yyyymmdd_HHMMSS')]; %#ok<DATST>
+            dest = fullfile(seqDir, [name '.json']);
+        end
+        seq.name = name;
+        pathOut = cyberduck.saveSequence(seq, dest);
     end
 
     function paintSymButton()
@@ -2104,7 +2171,7 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         refreshPreview(deg2rad(data(row,2:end)), sprintf('关键帧 #%d', row), 'fast');
         syncJointEditor();
         updateDurationField();
-        setStatus('左右腿对称已开启：改一条腿，对侧 yaw/roll 反向，pitch、膝、踝同向');
+        setStatus('左右腿对称已开启：对侧髋 pitch、膝、踝同号，roll / yaw 取反');
     end
 
     function qRad = poseAtTimeRad(tQuery)
@@ -2564,6 +2631,64 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         if isempty(tok), return; end
         vals = str2double(tok);
         vals = vals(~isnan(vals));
+    end
+
+    function onImportSequence(~,~)
+        if S.imported
+            errordlg('导入动作按本机 ID 1–15。请先点「内置」回到 CyberDuck。','提示');
+            return;
+        end
+        startDir = fullfile(cyberduck.projectRoot(), 'deploy', 'out');
+        if ~isfolder(startDir)
+            startDir = cyberduck.projectRoot();
+        end
+        [f, p] = uigetfile( ...
+            {'*_joints.csv;*.csv','关节 CSV (*_joints.csv)'; ...
+             '*_deploy.json;*.json','序列 JSON (*.json)'; ...
+             '*.*','所有文件'}, ...
+            '导入已导出的动作（可播放、可编辑关键帧）', startDir);
+        if isequal(f, 0)
+            return;
+        end
+        setStatus(['正在导入 ' f ' …']); drawnow;
+        try
+            seq = cyberduck.loadMotionFile(fullfile(p, f));
+            applySequenceToEditor(seq);
+            nKf = numel(seq.keyframes_t);
+            setStatus(sprintf('已导入 %s：%d 个关键帧 / %d 帧采样，可直接 ▶ 播放；改表后需重新生成', ...
+                seq.name, nKf, numel(seq.t)));
+        catch ME
+            setStatus(['导入失败: ' ME.message]);
+            errordlg(ME.message, '导入动作失败');
+        end
+    end
+
+    function applySequenceToEditor(seq)
+        ord = cellstr(string(seq.joint_order(:)'));
+        if ~isequal(ord, order)
+            seq = cyberduck.toMachineSequence(seq);
+        end
+        if isfield(seq, 'keyframes_t') && ~isempty(seq.keyframes_t)
+            setTableDeg([seq.keyframes_t(:), rad2deg(seq.keyframes_q)]);
+        else
+            idx = unique(round(linspace(1, numel(seq.t), min(8, numel(seq.t)))));
+            setTableDeg([seq.t(idx), rad2deg(seq.q(idx, :))]);
+        end
+        % setTableDeg 会清掉序列；导入后把完整采样挂回去，播放不用重生成
+        S.seq = seq;
+        S.fingerprint = cyberduck.sequenceFingerprint(seq);
+        if isfield(seq, 'sample_rate_hz') && ~isempty(seq.sample_rate_hz)
+            edtFs.String = sprintf('%g', seq.sample_rate_hz);
+        end
+        data = tableDataDeg();
+        if size(data, 1) >= 2
+            S.defaultDt = median(diff(data(:, 1)));
+            edtDt.String = sprintf('%.2f', S.defaultDt);
+        end
+        S.previewReady = false;
+        showRow(1);
+        redrawTimeline();
+        updateTimelineLimits();
     end
 
     function onLoadPreset(~,~)
