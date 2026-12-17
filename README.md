@@ -14,7 +14,8 @@
    表格里的少数几行。每行是一个时刻（秒）和 15 个关节角（度）。这是你改的东西。
 
 2. **采样序列**  
-   点「生成序列」之后，按采样率把关键帧插成密轨迹（默认 50 Hz，单位弧度）。播放、孪生确认、导出用的都是这一份。
+   点「生成序列」之后，关键帧被排成每帧 **0.5 秒**，相邻两帧之间用 **均匀线性插值** 补 **25 帧**（间隔 0.02 秒，单位弧度）。播放、孪生确认、导出用的都是这一份。  
+   从真机导回来的密采样在你改表格之前可以直接播放，不必先重新生成。
 
 ```
 摆姿态（度，本机 ID 1–15）
@@ -92,6 +93,82 @@ CyberDuckMotionEditor
 
 ---
 
+## 导入真机动作并播放
+
+真机录下来或以前导出的文件放在 `deploy/out/`，例如 `savingAction1711.csv`。文件是弧度，列是 `t_s, id01 … id15`。不要勾「输入为度」，也不要把整段轨迹贴进「导入姿态」（那个按钮只收一帧）。
+
+1. 打开编辑器。
+2. 点顶栏 **导入动作**，选 `*_joints.csv` 或同目录的 `*_deploy.json`。  
+   也可以在 **导入姿态** 窗口里点 **从文件**，选同一个 CSV。多行数字会被当成整段动作，而不是一帧。
+3. 右侧表格出现抽出来的关键帧（度），左侧立刻显示第一帧姿态。
+4. 点右下角 **▶**。此时播的是文件里的原始采样，不用先点「生成序列」。
+
+旁边如果有同名 `*_deploy.json` 且里面带了关键帧，表格用那一组关键帧。没有的话，就按轨迹变化从密采样里抽出少量关键帧，方便之后改。
+
+导入之后如果改了表格，旧采样会作废。要再播，先点 **生成序列**（每关键帧 0.5 秒，每段均匀 25 帧），再点 ▶。
+
+命令行等价写法：
+
+```matlab
+seq = cyberduck.loadMotionFile('deploy/out/savingAction1711.csv');
+cyberduck.playOnRigidBodyTree(seq);
+```
+
+---
+
+## 编辑关键帧
+
+表格一行就是一个关键帧：`t_s` 加 15 个关节角（度）。时间间隔固定 **0.5 秒**，拖时间轴右缘或改「时长」都不会把间隔拉开。
+
+| 操作 | 怎么做 | 预览 |
+| --- | --- | --- |
+| 选关节 | 点表格里的数字，或点左侧机体 | 黄轴对准该关节，左下滑条跟着变 |
+| 改角度 | 拖滑条、在角度框里输入，或在选中的格子上滚轮（±2°） | 松手或停滚后写入表格；拖动中只刷新模型 |
+| 左右对称 | 按下「左右对称」再改一条腿 | 髋 pitch、膝、踝同号，髋 roll、yaw 取反 |
+| 加一帧 | **追加** / **复制** / **插入** | 新帧与上一帧相隔 0.5 秒，姿态先复制当前帧 |
+| 删一帧 | **删除** | 至少留 1 帧，时间重新排成 0、0.5、1.0… |
+| 回到默认姿态 | **回零** | 只改当前这一帧 |
+| 另起一段 | **新建** | 先把现在的动作存进 `sequences/`，再清空成一帧默认姿态 |
+| 看过渡 | 拖底部黄线，或点 ▶ | 黄线看的是当前采样或按关键帧临时插值 |
+| 定稿 | **生成序列** | 均匀线性插值，每 0.5 秒补 25 帧，并写入 `sequences/` |
+
+改完关键帧再导出，导出去的仍是本机 ID 1–15 的弧度序列。
+
+---
+
+## 用到的 MATLAB 工具
+
+编辑器窗口是 MATLAB 自带的图形界面，机器人本体靠 Robotics System Toolbox。Simscape 和串口只在确认动力学或真下发时才用。
+
+| MATLAB 工具 | 用在哪里 |
+| --- | --- |
+| `uifigure` 这一代之前的 `figure`、`uicontrol`、`uipanel`、`uitable` | 整个编辑器：按钮、关节表、滑条、时间轴 |
+| `uigetfile`、`uiputfile` | 「导入动作 / 从文件」选 CSV 或 JSON；「导出」选目录和文件名 |
+| `fileread`、`textscan`、`jsondecode`、`jsonencode` | 读写真机 CSV 和部署 JSON |
+| Robotics System Toolbox：`importrobot` | 读 `CyberDuck_V2.urdf` 和 STL，建成 `rigidBodyTree` |
+| `homeConfiguration`、`getTransform` | 把关节角写进模型，并算出每个连杆的位置（黄轴、点选关节） |
+| `show` | 左上角三维预览和 ▶ 播放时刷新网格。约 30 帧每秒，避免每个采样点都重画 |
+| `interp1`（方法 `linear`） | 「生成序列」时，在两个关键帧之间均匀补 25 帧 |
+| `camva`、`camtarget`、`view`、`axis` | 锁定视野大小，只允许拖动旋转；头顶留空，避免头被坐标盒切掉 |
+| Simscape Multibody：`smimport`、Simulink 模型 | 仅「孪生确认」且模型已接好 `cyberduck_q` 时使用。日常预览不打开它 |
+| `serialport` | 取消「仅导出」并填写 `COM` 口时，把同一套关节角发给实机 |
+
+对应关系可以记成：
+
+```
+导入 CSV/JSON     uigetfile + textscan / jsondecode
+        ↓
+关键帧表          uitable（显示成度）
+        ↓
+三维预览 / 播放    importrobot → rigidBodyTree → show
+        ↓
+生成密采样        interp1，每段 25 帧
+        ↓
+导出              jsonencode + 写 CSV；可选 serialport
+```
+
+---
+
 ## 关节顺序
 
 编辑、播放、导出都用本机 ID。定义在 `robot/joint_catalog.json` 的 `machine_joint_order`。
@@ -141,12 +218,12 @@ URDF 里还有一套内部顺序 `actuated_joint_order`（从右髋 yaw 排到�
 
 ### 生成序列
 
-`cyberduck.makeSequence` 按你选的插值（`pchip` / `linear` / `spline`）填过渡帧。  
+`cyberduck.makeSequence` 先把关键帧时间排成 0、0.5、1.0… 秒，再用 MATLAB 的 `interp1(..., 'linear')` 在每一段里均匀取 25 帧。  
 `cyberduck.validateSequence` 检查时间是否递增、有没有非法数、关节有没有超限位。  
-通过后 `cyberduck.saveSequence` 写成 `sequences/<名字>.json`。  
+通过后 `cyberduck.saveSequence` 用 `jsonencode` 写成 `sequences/<名字>.json`。  
 `cyberduck.sequenceFingerprint` 给这套 `t + q` 算指纹，用来确认导出的是同一份数据。
 
-改过关键帧之后，旧的密采样作废，需要重新生成。导入的动作在你改表之前可以直接播放。
+改过关键帧之后，旧的密采样作废，需要重新生成。导入的真机动作在你改表之前可以直接播放。
 
 ### 播放和孪生确认
 
