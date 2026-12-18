@@ -15,7 +15,8 @@ homeRad = deg2rad(homeDeg);
 limitsRad = cat.limits_rad;    % 关节限位（rad）；导入 URDF 时整体替换
 shortNames = idJointNames(order, cat.machine_joint_labels);
 
-old = [findobj('Type','figure','Name','CyberDuck 动作关键帧编辑器'); ...
+old = [findobj('Type','figure','Name','cyberTwin'); ...
+       findobj('Type','figure','Name','CyberDuck 动作关键帧编辑器'); ...
        findobj('Type','figure','Name','CyberDuck 交互预览'); ...
        findobj('Type','figure','Name','CyberDuck 实时姿态'); ...
        findobj('Type','figure','Name','CyberDuck_preview_hidden')];
@@ -55,7 +56,7 @@ S.tableJointArmed=false;   % true=滚轮改关节角且禁止表格横滑；fals
 S.jTable=[]; S.jScroll=[];
 S.viewLockReady=false;     % 首次排好后锁定视野大小，只允许改方位角
 
-fig = figure('Name','CyberDuck 动作关键帧编辑器', ...
+fig = figure('Name','cyberTwin', ...
     'NumberTitle','off','MenuBar','none','ToolBar','none', ...
     'Color',C.bg,'Position',[40 30 1460 860], ...
     'CloseRequestFcn',@onClose, ...
@@ -67,7 +68,7 @@ fig = figure('Name','CyberDuck 动作关键帧编辑器', ...
 %% 顶栏
 pTop = uipanel(fig,'Units','normalized','Position',[0 0.94 1 0.06], ...
     'BackgroundColor',C.panel,'BorderType','none');
-uicontrol(pTop,'Style','text','String','CyberDuck  Motion', ...
+uicontrol(pTop,'Style','text','String','cyberTwin', ...
     'Units','normalized','Position',[0.012 0.18 0.13 0.64], ...
     'BackgroundColor',C.panel,'ForegroundColor',C.accent, ...
     'FontSize',13,'FontWeight','bold','HorizontalAlignment','left');
@@ -89,7 +90,7 @@ mkBtn(pTop,'加载',[0.596 0.18 0.042 0.64],C.panel2,@onLoadPreset);
 mkBtn(pTop,'生成序列',[0.642 0.18 0.070 0.64],C.accent,@onBuild);
 mkBtn(pTop,'孪生确认',[0.716 0.18 0.070 0.64],C.good,@onConfirm);
 hExport = mkBtn(pTop,'导出',[0.790 0.18 0.068 0.64],C.warn,@onExecute);
-hExport.TooltipString = '导出前会提示命名规则，并用资源管理器选择目录与文件名（写出 *_joints.csv / *_deploy.json）';
+hExport.TooltipString = '导出前会提示命名规则，并用资源管理器选择目录与文件名（只写 *_joints.csv）';
 
 %% 左上：预览
 % 注意：不要用 uipanel 盖住 axes（panel 会挡在上层导致“看不见”）；
@@ -159,12 +160,35 @@ pTable = uipanel(fig,'Units','normalized','Position',[0.52 0.225 0.47 0.705], ..
     'BackgroundColor',C.panel,'ForegroundColor',C.text, ...
     'Title',' 关键帧序列表（列序 = 本机 ID 1–15）','FontSize',9,'HighlightColor',C.line,'BorderType','line');
 
-tbl = uitable(pTable,'Units','normalized','Position',[0.015 0.03 0.97 0.94], ...
+tbl = uitable(pTable,'Units','normalized','Position',[0.015 0.50 0.97 0.40], ...
     'ColumnName',[{'t_s'},shortNames],'ColumnEditable',true(1,nJ+1), ...
     'Data',[0,homeDeg],'RowName','numbered', ...
     'BackgroundColor',[C.panel2; C.panel],'ForegroundColor',C.text,'FontSize',9, ...
     'Tooltip','点关节数字：选中并用滚轮 ±2°（不带动滑动条）；点空白/表头外：滚轮横滑序列视图', ...
     'CellSelectionCallback',@onSelect,'CellEditCallback',@onEdit);
+hInv = mkBtn(pTable,'反向选中关节',[0.62 0.915 0.36 0.065],C.warn,@onInvertJoint);
+hInv.TooltipString = '把表格里当前选中的那一列，所有关键帧角度取反';
+
+waveChk = uitable(pTable,'Units','normalized','Position',[0.012 0.02 0.26 0.38], ...
+    'ColumnName',{'','关节'},'ColumnFormat',{'logical','char'}, ...
+    'ColumnEditable',[true false],'ColumnWidth',{28 150}, ...
+    'Data',waveCheckRows(shortNames), ...
+    'RowName',[],'FontSize',12, ...
+    'BackgroundColor',[C.panel2; C.panel],'ForegroundColor',C.text, ...
+    'CellEditCallback',@(~,~) redrawWave(), ...
+    'CellSelectionCallback',@onWavePick);
+waveChk.TooltipString = '勾选显示该关节波形，取消勾选则隐藏';
+mkBtn(pTable,'全部隐藏',[0.012 0.405 0.125 0.048],C.panel2,@onWaveHideAll);
+hSolo = mkBtn(pTable,'单独显示',[0.145 0.405 0.125 0.048],C.accent,@onWaveSolo);
+hSolo.TooltipString = '只显示点中的这一条关节；没点列表时用关键帧表里当前选中的关节';
+axWave = axes('Parent',pTable,'Units','normalized','Position',[0.31 0.08 0.67 0.36], ...
+    'Color',[0.12 0.13 0.15],'XColor',C.muted,'YColor',C.muted, ...
+    'FontSize',10,'Box','on');
+title(axWave,'关节波形 (°)','Color',C.text,'FontSize',9);
+ylabel(axWave,'度','Color',C.muted);
+xlabel(axWave,'t (s)','Color',C.muted);
+S.waveHide = [];
+S.wavePick = 1;
 
 %% 右下：时间轴 / 播放设置
 pTl = uipanel(fig,'Units','normalized','Position',[0.52 0.035 0.47 0.180], ...
@@ -237,6 +261,7 @@ syncJointEditor();
 redrawTimeline();
 updateDurationField();
 updateTimelineLimits();
+redrawWave();
 tryAttachTableWheel();   % 表格上滚轮也能调角（Java uitable 常吞掉 figure 滚轮）
 paintSymButton();
 commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
@@ -289,6 +314,114 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         S.updating = true; tbl.Data = dataDeg; S.updating = false;
         S.seq = [];
         redrawTimeline(); updateTimelineLimits(); updateDurationField();
+        redrawWave();
+    end
+
+    function redrawWave()
+        if ~isgraphics(axWave), return; end
+        hide = [];
+        try
+            d = waveChk.Data;
+            for ii = 1:min(nJ, size(d,1))
+                on = d{ii,1};
+                if ischar(on) || isstring(on)
+                    on = strcmpi(char(on),'true') || strcmp(char(on),'1');
+                end
+                if ~logical(on)
+                    hide(end+1) = ii; %#ok<AGROW>
+                end
+            end
+        catch
+        end
+        cla(axWave);
+        hold(axWave,'on');
+        data = tableDataDeg();
+        tK = data(:,1);
+        qK = data(:,2:end);
+        tLine = tK;
+        qLine = qK;
+        if ~isempty(S.seq) && isfield(S.seq,'t') && isfield(S.seq,'q') && ...
+                size(S.seq.q,2) == nJ && numel(S.seq.t) >= 2
+            tLine = S.seq.t(:);
+            qLine = rad2deg(S.seq.q);
+        end
+        cols = lines(max(nJ,1));
+        shown = 0;
+        for j = 1:nJ
+            if any(hide == j), continue; end
+            plot(axWave, tLine, qLine(:,j), '-', 'Color', cols(j,:), 'LineWidth', 1.1);
+            if numel(tK) >= 1 && size(qK,2) >= j
+                plot(axWave, tK, qK(:,j), 'o', 'Color', cols(j,:), ...
+                    'MarkerFaceColor', cols(j,:), 'MarkerSize', 4);
+            end
+            shown = shown + 1;
+        end
+        hold(axWave,'off');
+        grid(axWave,'on');
+        axWave.XColor = C.muted;
+        axWave.YColor = C.muted;
+        axWave.Color = [0.12 0.13 0.15];
+        xlabel(axWave,'t (s)','Color',C.muted);
+        ylabel(axWave,'度','Color',C.muted);
+        if shown == 0
+            title(axWave,'关节波形（已全部隐藏）','Color',C.text,'FontSize',11);
+        else
+            title(axWave,sprintf('关节波形 (°)  ·  %d 路', shown),'Color',C.text,'FontSize',11);
+        end
+        yl = ylim(axWave);
+        if all(isfinite(yl)) && yl(2) > yl(1)
+            ylim(axWave, yl);
+        else
+            yl = [-1 1];
+            ylim(axWave, yl);
+        end
+        tHead = 0;
+        if isfield(S,'playT') && ~isempty(S.playT), tHead = S.playT; end
+        hold(axWave,'on');
+        S.wavePlayhead = plot(axWave, [tHead tHead], yl, '-', ...
+            'Color',[1 0.82 0.25],'LineWidth',1.6,'HitTest','off');
+        hold(axWave,'off');
+    end
+
+    function moveWavePlayhead(t)
+        if ~isfield(S,'wavePlayhead') || ~isgraphics(S.wavePlayhead)
+            return;
+        end
+        set(S.wavePlayhead,'XData',[t t]);
+    end
+
+    function onWavePick(~, event)
+        if isempty(event.Indices), return; end
+        S.wavePick = event.Indices(1, 1);
+    end
+
+    function setWaveChecks(flags)
+        d = waveChk.Data;
+        n = min(numel(flags), size(d, 1));
+        for ii = 1:n
+            d{ii, 1} = logical(flags(ii));
+        end
+        waveChk.Data = d;
+        redrawWave();
+    end
+
+    function onWaveHideAll(~, ~)
+        d = waveChk.Data;
+        setWaveChecks(false(1, size(d, 1)));
+        setStatus('波形已全部隐藏');
+    end
+
+    function onWaveSolo(~, ~)
+        j = 1;
+        if isfield(S, 'wavePick') && ~isempty(S.wavePick) && S.wavePick >= 1 && S.wavePick <= nJ
+            j = S.wavePick;
+        elseif ~isempty(S.selectedJoint) && S.selectedJoint >= 1 && S.selectedJoint <= nJ
+            j = S.selectedJoint;
+        end
+        flags = false(1, nJ);
+        flags(j) = true;
+        setWaveChecks(flags);
+        setStatus(sprintf('波形只显示 %s', shortNames{j}));
     end
 
     function durs = keyframeDurations(data)
@@ -625,6 +758,7 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         tbl.ColumnName = [{'t_s'}, shortNames];
         tbl.ColumnEditable = true(1, nJ + 1);
         tbl.Data = [0, rad2deg(q0(:)')];
+        waveChk.Data = waveCheckRows(shortNames);
         if isempty(urdfPath)
             pJoint.Title = sprintf(' 关节配置（°) · %s · 本机ID', robotName);
         else
@@ -1264,6 +1398,7 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         if isgraphics(S.tlPlayhead)
             set(S.tlPlayhead,'XData',[t t]);
         end
+        moveWavePlayhead(t);
         if doPreview
             qRad = poseAtTimeRad(t);
             data = tableDataDeg();
@@ -1567,6 +1702,7 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         S.updating = false;
         S.seq = [];
         updateDurationField();
+        redrawWave();
     end
 
     function setTableJointArmed(tf)
@@ -2300,6 +2436,50 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         data(:,1) = (0:size(data,1)-1).' * 0.5;
     end
 
+    function onInvertJoint(~,~)
+        j = S.selectedJoint;
+        if isempty(j) || j < 1 || j > nJ
+            errordlg('请先在表格里点选一个关节列。','反向关节');
+            return;
+        end
+        data = tableDataDeg();
+        lim = jointLimDeg(j);
+        data(:, j+1) = -data(:, j+1);
+        for row = 1:size(data, 1)
+            data(row, j+1) = min(max(data(row, j+1), lim(1)), lim(2));
+            if symmetryEnabled()
+                data = writeMirroredDeg(data, row, j, data(row, j+1));
+            end
+        end
+        seq = [];
+        if ~isempty(S.seq) && isfield(S.seq, 'q') && size(S.seq.q, 2) >= j
+            seq = S.seq;
+            seq.q(:, j) = -seq.q(:, j);
+            limR = deg2rad(lim);
+            seq.q(:, j) = min(max(seq.q(:, j), limR(1)), limR(2));
+            if isfield(seq, 'keyframes_q') && ~isempty(seq.keyframes_q) && size(seq.keyframes_q, 2) >= j
+                seq.keyframes_q(:, j) = -seq.keyframes_q(:, j);
+                seq.keyframes_q(:, j) = min(max(seq.keyframes_q(:, j), limR(1)), limR(2));
+            end
+            if symmetryEnabled()
+                [jm, sgn] = mirrorJointSign(j);
+                if ~isempty(jm)
+                    seq.q(:, jm) = sgn * seq.q(:, j);
+                    if isfield(seq, 'keyframes_q') && ~isempty(seq.keyframes_q)
+                        seq.keyframes_q(:, jm) = sgn * seq.keyframes_q(:, j);
+                    end
+                end
+            end
+        end
+        setTableDeg(data);
+        if ~isempty(seq)
+            S.seq = seq;
+            redrawWave();
+        end
+        showRow(S.selectedRow);
+        setStatus(sprintf('已反向 %s：全部关键帧取反', shortNames{j}));
+    end
+
     function onDurationEdit(~,~)
         data = lockKeyframeTimes(tableDataDeg());
         setTableDeg(data); showRow(S.selectedRow);
@@ -2397,6 +2577,7 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
             end
             out=cyberduck.saveSequence(S.seq);
             S.fingerprint=cyberduck.sequenceFingerprint(S.seq);
+            redrawWave();
             edtFs.String = sprintf('%.0f', S.seq.sample_rate_hz);
             updateTimelineLimits();
             setStatus(sprintf('已保存 %s：%d 个关键帧 × 0.5s，每段均匀 25 帧，共 %d 帧', ...
@@ -2465,15 +2646,14 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
 
         idHint = machineIdHintText();
         remind = sprintf([ ...
-            '将导出两份部署文件（列序 = 本机 ID 1–15）：\n\n', ...
-            '  • <名称>_joints.csv    实机 / SDK 回放\n', ...
-            '  • <名称>_deploy.json   完整序列（人读）\n\n', ...
+            '将导出一份关节 CSV（列序 = 本机 ID 1–15，不写 JSON）：\n\n', ...
+            '  • <名称>_joints.csv    实机 / SDK 回放\n\n', ...
             '关节列顺序：\n%s\n', ...
-            '命名规则：只填「名称」前缀，后缀由程序自动加。\n', ...
-            '示例：名称 = %s  →  %s_joints.csv / %s_deploy.json\n\n', ...
+            '命名规则：只填「名称」前缀，程序自动加 _joints.csv。\n', ...
+            '示例：名称 = %s  →  %s_joints.csv\n\n', ...
             '默认目录：\n  %s\n\n', ...
             '点「打开资源管理器」后选择目录并确认文件名。'], ...
-            idHint, base0, base0, base0, defaultDir);
+            idHint, base0, base0, defaultDir);
         choice = questdlg(remind, '导出部署包 — 目录与命名', ...
             '打开资源管理器…', '取消', '打开资源管理器…');
         if ~strcmp(choice, '打开资源管理器…')
@@ -2485,7 +2665,7 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
             {'*_joints.csv','关节 CSV (*_joints.csv)'; ...
              '*.csv','CSV 文件 (*.csv)'; ...
              '*.*','所有文件'}, ...
-            '选择导出目录与文件名（将同时写出 _joints.csv 与 _deploy.json）', ...
+            '选择导出目录与文件名（只写 _joints.csv）', ...
             fullfile(defaultDir, [base0 '_joints.csv']));
         if isequal(f, 0) || isequal(pth, 0)
             setStatus('已取消导出');
@@ -2505,15 +2685,15 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
                 'RequireFingerprint', S.fingerprint, ...
                 'OutDir', pth, 'BaseName', baseName);
             if result.dry_run
-                setStatus(sprintf('已导出 %d 帧 → %s  |  %s / %s', ...
-                    result.frames, pth, [baseName '_joints.csv'], [baseName '_deploy.json']));
+                setStatus(sprintf('已导出 %d 帧 → %s%s', ...
+                    result.frames, pth, [baseName '_joints.csv']));
                 msgbox(sprintf([ ...
                     '导出完成（仅文件，未下发串口）\n\n', ...
                     '目录：\n  %s\n\n', ...
-                    '文件：\n  %s\n  %s\n\n', ...
+                    '文件：\n  %s\n\n', ...
                     '列序：本机 ID 1–15\n', ...
                     'fingerprint: %s'], ...
-                    pth, [baseName '_joints.csv'], [baseName '_deploy.json'], ...
+                    pth, [baseName '_joints.csv'], ...
                     result.fingerprint), '导出完成', 'help');
             else
                 pname = port;
@@ -2701,6 +2881,7 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
         % setTableDeg 会清掉序列；导入后把完整采样挂回去，播放不用重生成
         S.seq = seq;
         S.fingerprint = cyberduck.sequenceFingerprint(seq);
+        redrawWave();
         if isfield(seq, 'sample_rate_hz') && ~isempty(seq.sample_rate_hz)
             edtFs.String = sprintf('%g', seq.sample_rate_hz);
         end
@@ -2736,6 +2917,7 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
             setTableDeg([seq.t(idx), rad2deg(seq.q(idx,:))]);
         end
         S.seq=seq; S.fingerprint=cyberduck.sequenceFingerprint(seq);
+        redrawWave();
         if isfield(seq,'sample_rate_hz'), edtFs.String=sprintf('%g',seq.sample_rate_hz); end
         data=tableDataDeg();
         if size(data,1)>=2
@@ -2752,6 +2934,16 @@ commitTimer = timer('ExecutionMode','singleShot','StartDelay',0.07, ...
     end
 
 try, cyberduck.createDemoMotions(); catch, end
+end
+
+function data = waveCheckRows(names)
+names = names(:);
+n = numel(names);
+data = cell(n, 2);
+for i = 1:n
+    data{i,1} = true;
+    data{i,2} = names{i};
+end
 end
 
 function names = shortenJointNames(order)

@@ -10,7 +10,7 @@ function result = executeOnRobot(seqOrPath, varargin)
 %   RequireFingerprint ('')  若非空，必须与序列指纹一致才下发
 %   OutDir ('')         导出目录；空则 deploy/out
 %   BaseName ('')       文件名前缀；空则用 seq.name
-%                       实际写出：<BaseName>_joints.csv / <BaseName>_deploy.json
+%                       实际写出：<BaseName>_joints.csv
 
 p = inputParser;
 addParameter(p, 'Port', '', @ischar);
@@ -55,19 +55,16 @@ baseName = regexprep(baseName, '(_joints|_deploy)?\.(csv|json)$', '', 'ignorecas
 baseName = regexprep(baseName, '[\\/:*?"<>|]+', '_');
 assert(~isempty(baseName), '导出文件名不能为空');
 
-% 导出/下发：按本机 ID 1–15 重排列（与编辑器内部顺序可能不同）
+% 导出/下发：按本机 ID 1–15 重排列。只写 CSV，不写 JSON。
 seqDeploy = cyberduck.toMachineSequence(seq);
 seqDeploy.source_fingerprint = fp;
-
-jsonOut = fullfile(deployDir, [baseName '_deploy.json']);
-cyberduck.saveSequence(seqDeploy, jsonOut);
 
 csvOut = fullfile(deployDir, [baseName '_joints.csv']);
 cyberduck.writeJointCsv(seqDeploy, csvOut);
 
 result = struct();
 result.fingerprint = fp;
-result.json = jsonOut;
+result.json = '';
 result.csv = csvOut;
 result.out_dir = deployDir;
 result.base_name = baseName;
@@ -81,7 +78,6 @@ fprintf('[cyberduck] 实机部署包已生成（列序 = 本机 ID 1–15）\n')
 fprintf('  fingerprint : %s\n', fp);
 fprintf('  out_dir     : %s\n', deployDir);
 fprintf('  base_name   : %s\n', baseName);
-fprintf('  json        : %s\n', jsonOut);
 fprintf('  csv         : %s\n', csvOut);
 for i = 1:numel(seqDeploy.joint_order)
     fprintf('  ID %2d      : %s\n', i, seqDeploy.joint_order{i});

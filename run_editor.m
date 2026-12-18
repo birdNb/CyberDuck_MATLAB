@@ -1,4 +1,4 @@
-%% 启动 CyberDuck 动作编辑器
+%% 启动 cyberTwin 动作编辑器
 try
     root = fileparts(mfilename('fullpath'));
     cd(root);

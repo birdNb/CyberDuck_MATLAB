@@ -1,6 +1,6 @@
-# CyberDuck 数字孪生动作编辑器
+# cyberTwin 数字孪生动作编辑器
 
-用 MATLAB 摆 CyberDuck 的关节姿态，在三维预览里看动作，再把同一套关节角导出给实机。
+用 MATLAB 摆 CyberDuck 的关节姿态，在三维预览里看动作，再把同一套关节角导出给实机。软件窗口名称是 **cyberTwin**。
 
 编辑器界面是 `apps/CyberDuckMotionEditor.m`。关节运算、校验、回放和导出都在 `+cyberduck/` 包里。
 
@@ -24,7 +24,7 @@
         ↓
 左侧预览 / ▶ 播放
         ↓
-导出 *_joints.csv 与 *_deploy.json
+导出 *_joints.csv
         ↓
 可选：串口下发到实机
 ```
@@ -58,7 +58,7 @@ CyberDuckMotionEditor
 | 顶栏 | 换机器人、加载或导入动作、生成序列、确认、导出 |
 | 左上 | 刚体树预览。拖动只旋转，滚轮不缩放 |
 | 左下 | 当前关键帧：选关节、滑条、对称、回零、新建、增删帧 |
-| 右上 | 关键帧表。列顺序是本机 ID 1–15，单位是度 |
+| 右上 | 关键帧表，以及关节波形。表的列顺序是本机 ID 1–15，单位是度 |
 | 右下 | 时间轴、采样率、插值、播放速度、串口 |
 
 点表格里的角度会选中该关节，预览上出现黄轴。此时滚轮以 ±2° 改角度，横滑条不动。点表格空白处，滚轮才左右滚动表格。
@@ -75,19 +75,21 @@ CyberDuckMotionEditor
 | 内置 | 回到 CyberDuck 的 15 个关节 |
 | 刷新预览 | 按当前姿态重画模型，并重新锁定视野大小 |
 | 导入姿态 | 粘贴或读入一帧 14 或 15 个角度，写入当前关键帧 |
-| 导入动作 | 读回以前导出的 `*_joints.csv` 或 `*_deploy.json`，可直接播放，也能改关键帧 |
+| 导入动作 | 读回 `*_joints.csv`（也可读以前的 JSON），可直接播放，也能改关键帧 |
 | 加载 | 载入内置示例 `home_hold` / `nod_hello` / `lean_forward` |
 | 生成序列 | 把表格插成密采样，存到 `sequences/` |
 | 孪生确认 | 用刚体树把整段序列再播一遍 |
-| 导出 | 先说明命名规则，再用资源管理器选目录和文件名 |
+| 导出 | 先说明命名规则，再用资源管理器选目录和文件名。只写 CSV |
 | 回零 | 只把当前关键帧设成默认姿态 |
 | 新建 | 先把当前动作存进 `sequences/`，再清空时间轴，留下一帧默认姿态 |
 | 追加 / 复制 / 插入 / 删除 | 改关键帧行 |
+| 反向选中关节 | 在关键帧表上：先点中某一列，再点这个按钮，该关节所有帧的角度取反 |
 
-导出得到两个文件：
+导出只得到一个文件：
 
 - `<名称>_joints.csv`：`t_s` 加 `id01` … `id15`，单位弧度
-- `<名称>_deploy.json`：同一条序列，并带上关键帧，方便再导回来编辑
+
+不再写出 `*_deploy.json`。工程里已有的 JSON 仍可以导入。
 
 勾选「仅导出」时不打开串口。取消勾选并填写端口（如 `COM3`）才会下发。
 
@@ -129,10 +131,28 @@ cyberduck.playOnRigidBodyTree(seq);
 | 删一帧 | **删除** | 至少留 1 帧，时间重新排成 0、0.5、1.0… |
 | 回到默认姿态 | **回零** | 只改当前这一帧 |
 | 另起一段 | **新建** | 先把现在的动作存进 `sequences/`，再清空成一帧默认姿态 |
-| 看过渡 | 拖底部黄线，或点 ▶ | 黄线看的是当前采样或按关键帧临时插值 |
+| 看过渡 | 拖底部黄线，或点 ▶ | 时间轴和波形图上的黄线一起移动 |
 | 定稿 | **生成序列** | 均匀线性插值，每 0.5 秒补 25 帧，并写入 `sequences/` |
+| 反向一列 | **反向选中关节** | 当前选中关节的全部关键帧角度取反；已生成的采样一并取反 |
 
-改完关键帧再导出，导出去的仍是本机 ID 1–15 的弧度序列。
+改完关键帧再导出，导出去的是本机 ID 1–15 的弧度 CSV。
+
+---
+
+## 关节波形
+
+关键帧表下方是各关节角度随时间的曲线，纵轴是度。圆点是关键帧；生成或导入整段采样后，曲线按密采样来画。黄线与下方时间轴是同一时刻，拖进度或播放时一起移动。
+
+左侧每个关节名前有勾选框，默认全部勾选：
+
+| 操作 | 结果 |
+| --- | --- |
+| 取消某一行的勾 | 隐藏这一路曲线 |
+| 再勾上 | 重新显示 |
+| **全部隐藏** | 取消所有勾选，波形清空 |
+| **单独显示** | 只保留当前点中的那一个关节。先在列表里点某一行；没点过列表时，用关键帧表里正在选中的关节 |
+
+波形用 MATLAB 的 `uitable` 做勾选列表，用 `axes` 和 `plot` 画曲线。
 
 ---
 
@@ -143,11 +163,12 @@ cyberduck.playOnRigidBodyTree(seq);
 | MATLAB 工具 | 用在哪里 |
 | --- | --- |
 | `uifigure` 这一代之前的 `figure`、`uicontrol`、`uipanel`、`uitable` | 整个编辑器：按钮、关节表、滑条、时间轴 |
-| `uigetfile`、`uiputfile` | 「导入动作 / 从文件」选 CSV 或 JSON；「导出」选目录和文件名 |
-| `fileread`、`textscan`、`jsondecode`、`jsonencode` | 读写真机 CSV 和部署 JSON |
+| `uigetfile`、`uiputfile` | 「导入动作 / 从文件」选 CSV 或 JSON；「导出」只选 CSV 的目录和文件名 |
+| `fileread`、`textscan`、`jsondecode`、`jsonencode` | 读 CSV / 旧 JSON；生成序列仍用 `jsonencode` 存到 `sequences/`。导出部署包不再写 JSON |
 | Robotics System Toolbox：`importrobot` | 读 `CyberDuck_V2.urdf` 和 STL，建成 `rigidBodyTree` |
 | `homeConfiguration`、`getTransform` | 把关节角写进模型，并算出每个连杆的位置（黄轴、点选关节） |
 | `show` | 左上角三维预览和 ▶ 播放时刷新网格。约 30 帧每秒，避免每个采样点都重画 |
+| `plot`、`axes` | 右下关节波形，以及和下方进度条同步的黄线 |
 | `interp1`（方法 `linear`） | 「生成序列」时，在两个关键帧之间均匀补 25 帧 |
 | `camva`、`camtarget`、`view`、`axis` | 锁定视野大小，只允许拖动旋转；头顶留空，避免头被坐标盒切掉 |
 | Simscape Multibody：`smimport`、Simulink 模型 | 仅「孪生确认」且模型已接好 `cyberduck_q` 时使用。日常预览不打开它 |
@@ -164,7 +185,9 @@ cyberduck.playOnRigidBodyTree(seq);
         ↓
 生成密采样        interp1，每段 25 帧
         ↓
-导出              jsonencode + 写 CSV；可选 serialport
+波形              uitable 勾选 + plot
+        ↓
+导出              只写 CSV；可选 serialport
 ```
 
 ---
@@ -250,7 +273,7 @@ Simscape 模型由 `cyberduck.importSimscapeModel` 从 URDF 生成，关节驱�
 `cyberduck.executeOnRobot`：
 
 1. 用 `cyberduck.toMachineSequence` 保证列序是本机 ID 1–15
-2. `saveSequence` 写 JSON，`cyberduck.writeJointCsv` 写 CSV
+2. `cyberduck.writeJointCsv` 只写 `<名称>_joints.csv`，不写 JSON
 3. `DryRun=false` 且填了端口时，用 `serialport` 发送  
    握手 `CYBERDUCK_SEQ`，每帧是 `uint32` 毫秒时间加 15 个 `float32` 关节角，结束 `CYBERDUCK_SEQ_END`
 
@@ -266,7 +289,7 @@ Simscape 模型由 `cyberduck.importSimscapeModel` 从 URDF 生成，关节驱�
 
 | 路径 | 作用 |
 | --- | --- |
-| `apps/CyberDuckMotionEditor.m` | 编辑器窗口 |
+| `apps/CyberDuckMotionEditor.m` | cyberTwin 编辑器窗口 |
 | `+cyberduck/` | 上面列出的关节、序列、预览、导出函数 |
 | `robot/CyberDuck_V2.urdf` | 刚体树和 Simscape 用的机器人描述 |
 | `robot/joint_catalog.json` | 关节顺序、限位、默认姿态、滚轮倍率 |
